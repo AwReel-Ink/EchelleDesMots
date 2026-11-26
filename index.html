@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' wss: https://cdn.jsdelivr.net; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#2446c8">
+<meta name="description" content="Jeu de mots coopératif : passez d'un mot à l'autre en changeant une lettre à la fois, seul, sur le même téléphone ou en ligne.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Échelle">
+<title>L'échelle des mots</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Lexend:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="sheet"><div class="band">
+<header class="top"><h1>L'échelle des mots</h1><span class="pill hidden" id="netPill"></span></header>
+
+<!-- ACCUEIL -->
+<section id="home">
+ <p class="sub">Un jeu coopératif : ensemble, passez du mot de départ au mot visé en changeant une seule lettre à chaque tour. Chaque étape doit être un vrai mot.</p>
+ <div class="menu">
+  <button class="choice" id="goLocal"><i>📱</i><b>Jouer sur ce téléphone</b><span>Seul, ou en se passant le téléphone.</span></button>
+  <button class="choice" id="goCreate"><i>✉️</i><b>Créer une partie en ligne</b><span>Envoyez un code à votre famille, chacun joue sur son téléphone.</span></button>
+  <button class="choice" id="goJoin"><i>🔑</i><b>Rejoindre une partie</b><span>Vous avez reçu un code ou un lien.</span></button>
+ </div>
+ <div class="card" style="margin-top:20px">
+  <h2>Installer l'application</h2>
+  <p class="small" id="installHelp">Sur iPhone : dans Safari, touchez Partager puis « Sur l'écran d'accueil ». Sur Android : menu ⋮ puis « Installer l'application ».</p>
+  <button id="installBtn" class="ghost hidden">Installer l'application</button>
+  <p class="small" id="dicoInfo"></p>
+  <p class="small" id="record"></p>
+ </div>
+</section>
+
+<!-- RÉGLAGES LOCAUX -->
+<section id="local" class="grid hidden">
+ <div class="card">
+  <h2>Partie sur ce téléphone</h2>
+  <label class="f">Joueurs</label>
+  <div class="seg" id="nbP"></div>
+  <div class="names" id="names"></div>
+  <div class="opts">
+   <div><label class="f">Longueur des mots</label><div class="seg" id="lenSeg"></div></div>
+   <div><label class="f">Difficulté</label><div class="seg" id="diffSeg"></div></div>
+  </div>
+  <label class="f">Temps par tour</label><div class="seg" id="timeSeg"></div>
+  <label class="check"><input type="checkbox" id="shuffleL"> Tirer au sort l'ordre de jeu</label>
+  <label class="check"><input type="checkbox" id="showCountSetup"> Afficher le nombre de coups restants</label>
+  <label class="f" for="cs">Mots imposés (facultatif)</label>
+  <div class="row" style="margin-top:0;flex-wrap:nowrap"><input id="cs" placeholder="Départ, ex. ROND" autocomplete="off"><input id="ce" placeholder="Arrivée, ex. PILE" autocomplete="off"></div>
+  <p class="msg err" id="setupMsg" style="min-height:1.5em"></p>
+  <div class="row"><button id="go">Lancer la partie</button><button class="ghost" data-home>Retour</button></div>
+ </div>
+ <div class="card">
+  <h2>Comment on joue</h2>
+  <ol class="rules">
+   <li>On joue chacun son tour, mais on gagne ou on perd ensemble : discutez !</li>
+   <li>Touchez la lettre à changer dans le dernier mot, puis la nouvelle lettre au clavier. Une seule lettre par tour.</li>
+   <li>Le mot obtenu doit exister et ne pas avoir déjà été joué.</li>
+   <li>Les lettres déjà à la bonne place passent au vert.</li>
+   <li>L'indice dit d'abord quelle lettre changer, puis par quelle lettre la remplacer.</li>
+   <li>3 étoiles pour un chemin parfait sans indice ; chaque coup en trop ou indice coûte une étoile (minimum 1).</li>
+  </ol>
+ </div>
+</section>
+
+<!-- CRÉER EN LIGNE -->
+<section id="create" class="grid hidden">
+ <div class="card">
+  <h2>Créer une partie en ligne</h2>
+  <label class="f" for="hostName">Votre prénom</label>
+  <input id="hostName" maxlength="20" autocomplete="nickname" placeholder="Ex. Camille">
+  <label class="f">Nombre de joueurs (vous compris)</label>
+  <div class="seg" id="maxSeg"></div>
+  <div class="opts">
+   <div><label class="f">Longueur des mots</label><div class="seg" id="lenSegH"></div></div>
+   <div><label class="f">Difficulté</label><div class="seg" id="diffSegH"></div></div>
+  </div>
+  <label class="f">Temps par tour</label><div class="seg" id="timeSegH"></div>
+  <p class="small" style="margin:4px 0 0">Le minuteur fait passer la main si quelqu'un tarde : tout le monde joue.</p>
+  <label class="check"><input type="checkbox" id="shuffleH" checked> Tirer au sort l'ordre de jeu</label>
+  <p class="msg err" id="createMsg" style="min-height:1.5em"></p>
+  <div class="row"><button id="doCreate">Ouvrir la salle</button><button class="ghost" data-home>Retour</button></div>
+ </div>
+ <div class="card">
+  <h2>Sécurité</h2>
+  <ul class="rules">
+   <li>Le code est tiré au hasard sur votre téléphone : impossible à deviner.</li>
+   <li>Personne n'entre sans votre accord : vous vérifiez 3 émojis avec chaque invité.</li>
+   <li>La salle se ferme quand elle est pleine ou quand la partie commence.</li>
+   <li>Les échanges sont chiffrés et vont directement d'un téléphone à l'autre.</li>
+   <li>Votre téléphone arbitre la partie : un invité ne peut pas tricher.</li>
+  </ul>
+ </div>
+</section>
+
+<!-- SALLE DE L'HÔTE -->
+<section id="hostLobby" class="grid hidden">
+ <div class="card">
+  <h2>Invitez votre famille</h2>
+  <ol class="steps" id="hSteps">
+   <li data-s="1"><span><b>Copiez l'invitation</b> avec le gros bouton et envoyez-la (WhatsApp, SMS…).</span></li>
+   <li data-s="2"><span>Votre contact <b>touche le lien</b>, ou <b>colle le code</b> dans le jeu.</span></li>
+   <li data-s="3"><span>Son invitation apparaît ici avec <b>3 émojis</b>. Demandez-lui s'il voit <b>les mêmes</b>.</span></li>
+   <li data-s="4"><span>Si ce sont les mêmes, <b>acceptez</b>. Sinon, refusez.</span></li>
+   <li data-s="5"><span>Quand tout le monde est là, <b>lancez la partie</b>.</span></li>
+  </ol>
+  <p class="lbl" style="text-align:center">Code de la partie</p>
+  <div class="code" id="codeShow"></div>
+  <button class="big" id="copyInvite">📋 Copier l'invitation</button>
+  <div class="row"><button class="ghost hidden" id="shareInvite" style="flex:1">Partager…</button><button class="ghost" id="copyCode" style="flex:1">Copier le code seul</button></div>
+  <div id="invites"></div>
+ </div>
+ <div class="card">
+  <h2 id="seatTitle">Joueurs</h2>
+  <div class="seats" id="seats"></div>
+  <p class="small" id="lobbyNote"></p>
+  <button class="big okb" id="startOnline" disabled>Lancer la partie</button>
+  <div class="row"><button class="danger" id="closeRoom">Fermer la salle</button></div>
+ </div>
+</section>
+
+<!-- REJOINDRE -->
+<section id="join" class="grid hidden">
+ <div class="card">
+  <h2>Rejoindre une partie</h2>
+  <ol class="steps" id="gSteps">
+   <li data-s="1"><span><b>Collez le code</b> reçu (ou touchez directement le lien).</span></li>
+   <li data-s="2"><span>Entrez votre <b>prénom</b> et touchez <b>Rejoindre</b>.</span></li>
+   <li data-s="3"><span><b>3 émojis</b> s'affichent : dites-les à la personne qui vous a invité.</span></li>
+   <li data-s="4"><span>Attendez qu'elle <b>confirme</b> : la partie s'ouvre.</span></li>
+  </ol>
+  <div id="joinForm">
+   <label class="f" for="codeIn">Code reçu</label>
+   <div class="row" style="margin-top:0;flex-wrap:nowrap"><input id="codeIn" class="codein" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" maxlength="1000"><button class="ghost" id="pasteCode" style="flex:none">Coller</button></div>
+   <label class="f" for="guestName">Votre prénom</label>
+   <input id="guestName" maxlength="20" autocomplete="nickname" placeholder="Ex. Léo">
+   <p class="msg err" id="joinMsg" style="min-height:1.5em"></p>
+   <div class="row"><button class="big" id="doJoin">Rejoindre</button></div>
+   <div class="row"><button class="ghost" data-home>Retour</button></div>
+  </div>
+  <div id="joinWait" class="hidden" style="text-align:center">
+   <p class="lbl" id="joinStatus">Recherche de la partie…</p>
+   <div id="myEmo"></div>
+   <p id="joinHelp" class="small"></p>
+   <div class="seats" id="gSeats" style="text-align:left;margin-top:12px"></div>
+   <div class="row" style="justify-content:center"><button class="ghost" id="cancelJoin">Annuler</button></div>
+  </div>
+ </div>
+ <div class="card">
+  <h2>Bon à savoir</h2>
+  <ul class="rules">
+   <li>La personne qui vous invite doit garder le jeu ouvert à l'écran.</li>
+   <li>Les émojis prouvent que vous êtes bien connecté à elle, sans intermédiaire.</li>
+   <li>Si la partie est complète ou déjà commencée, l'entrée est refusée.</li>
+  </ul>
+ </div>
+</section>
+
+<!-- MESSAGE -->
+<section id="info" class="hidden">
+ <div class="card" style="max-width:560px;text-align:center">
+  <h2 id="infoTitle"></h2><p id="infoText"></p>
+  <button data-home>Retour à l'accueil</button>
+ </div>
+</section>
+
+<!-- PARTIE -->
+<section id="game" class="grid hidden">
+ <div class="card stage" id="stage">
+  <div class="banner hidden" id="netBanner" style="width:100%"></div>
+  <p class="turnTop" id="turnTop"></p>
+  <p class="lbl">Mot à atteindre</p>
+  <div class="tiles goal" id="goal"></div>
+  <div class="ladder" id="ladder"></div>
+  <div class="tiles cur" id="cur" role="group" aria-label="Dernier mot"></div>
+  <p class="lbl" id="curLbl" style="margin:12px 0 0"></p>
+  <div id="playZone" style="width:100%;display:flex;flex-direction:column;align-items:center">
+   <div class="msg" id="msg" aria-live="polite"></div>
+   <div class="acts"><button id="ok">Valider</button><button class="ghost" id="clear">Effacer</button></div>
+   <div class="kb" id="kb"></div>
+  </div>
+  <div class="win hidden" id="win"></div>
+  <div class="trail" id="trail"></div>
+ </div>
+ <div>
+  <div class="card" id="panel">
+   <div class="turn" id="turn"></div>
+   <div class="team" id="team"></div>
+   <div class="timer hidden" id="timer"><i></i></div>
+   <div id="approve"></div>
+   <div class="stats">
+    <div class="stat"><b id="sMoves">0</b><span>coups joués</span></div>
+    <div class="stat"><b id="sHints">0</b><span>indices</span></div>
+    <div class="stat"><b id="sOpt">0</b><span>minimum</span></div>
+   </div>
+   <label class="check"><input type="checkbox" id="showCount"> Afficher les coups restants</label>
+   <div class="row">
+    <button class="ghost" id="hint">Indice</button>
+    <button class="ghost" id="undo">Annuler le coup</button>
+    <button class="ghost" id="pass">Passer</button>
+    <button class="ghost" id="giveup">Abandonner</button>
+   </div>
+   <details style="margin-top:10px"><summary>Écrire le mot en entier</summary>
+    <form class="type" id="typeForm" autocomplete="off"><input id="word" aria-label="Mot suivant" placeholder="Mot suivant"><button>OK</button></form>
+   </details>
+  </div>
+  <div class="card"><button class="ghost" id="quit" style="width:100%">Quitter la partie</button></div>
+ </div>
+</section>
+</div></div>
+<div class="toast hidden" id="toast" role="status"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
