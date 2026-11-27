@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' wss: https://cdn.jsdelivr.net; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' wss: https://cdn.jsdelivr.net http://192.168.1.1; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#2446c8">
 <meta name="description" content="Jeu de mots coopératif : passez d'un mot à l'autre en changeant une lettre à la fois, seul, sur le même téléphone ou en ligne.">
@@ -115,6 +115,11 @@
   <div class="code" id="codeShow"></div>
   <button class="big" id="copyInvite">📋 Copier l'invitation</button>
   <div class="row"><button class="ghost hidden" id="shareInvite" style="flex:1">Partager…</button><button class="ghost" id="copyCode" style="flex:1">Copier le code seul</button></div>
+  <div class="lanbox hidden" data-lan>
+   <b>Autorisez l'accès au réseau local</b>
+   <p class="small" data-lantext>Sans cette autorisation, deux téléphones Android (Chrome, Brave…) dans la même maison ne peuvent pas se connecter entre eux.</p>
+   <button type="button" class="ghost" data-asklan>Autoriser</button>
+  </div>
   <div id="invites"></div>
  </div>
  <div class="card">
@@ -138,9 +143,14 @@
    <li data-s="3"><span><b>3 émojis</b> s'affichent : dites-les à la personne qui vous a invité.</span></li>
    <li data-s="4"><span>Attendez qu'elle <b>confirme</b> : la partie s'ouvre.</span></li>
   </ol>
+  <div class="lanbox hidden" data-lan>
+   <b>Autorisez l'accès au réseau local</b>
+   <p class="small" data-lantext>Sans cette autorisation, deux téléphones Android (Chrome, Brave…) dans la même maison ne peuvent pas se connecter entre eux.</p>
+   <button type="button" class="ghost" data-asklan>Autoriser</button>
+  </div>
   <div id="joinForm">
    <label class="f" for="codeIn">Code reçu</label>
-   <div class="row" style="margin-top:0;flex-wrap:nowrap"><input id="codeIn" class="codein" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ex. K3RD-W9PA-HT4E" maxlength="1000"><button class="ghost" id="pasteCode" style="flex:none">Coller</button></div>
+   <div class="row" style="margin-top:0;flex-wrap:nowrap"><input id="codeIn" class="codein" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="K3RD-W9PA-HT4E" maxlength="1000"><button class="ghost" id="pasteCode" style="flex:none">Coller</button></div>
    <label class="f" for="guestName">Votre prénom</label>
    <input id="guestName" maxlength="20" autocomplete="nickname" placeholder="Ex. Léo">
    <p class="msg err" id="joinMsg" style="min-height:1.5em"></p>

@@ -32,6 +32,9 @@ Pendant la partie, seul le joueur dont c'est le tour peut jouer. Le minuteur (30
 
 ## Dépannage : « je ne vois pas l'autre joueur dans la salle »
 
+**Deux téléphones Android dans la même maison (Chrome, Brave…)** : Chrome exige maintenant l'autorisation « Réseau local » pour qu'un site se connecte aux appareils de la maison. Sans elle, deux Android sous Chrome ou Brave ne se connectent pas entre eux, alors qu'ils y arrivent avec un PC, un iPad ou Firefox. Le jeu affiche un encadré orange **« Autorisez l'accès au réseau local »** : touchez « Autoriser » sur **les deux téléphones**. Si l'autorisation a été refusée, réactivez-la dans les paramètres du site (icône à gauche de l'adresse, ou Paramètres → Paramètres des sites → Réseau local).
+
+
 Sous la liste des joueurs, une ligne **Réseau** indique combien de relais sont joignables et combien de téléphones sont connectés.
 
 1. **L'hôte reste sur l'écran de la salle.** Après avoir envoyé l'invitation sur WhatsApp, revenez dans le jeu. Au retour, l'app relance d'elle-même la connexion si elle a été coupée.

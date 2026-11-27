@@ -182,6 +182,7 @@ export function rtcReport(net) {
   const r = net && net.relays(), fmt = o => Object.entries(o).map(([k, v]) => `${k} ${v}`).join(', ') || 'aucun';
   const lines = [`${browser} / ${os} · en ligne depuis ${Math.round((now - rtcDiag.joinedAt) / 1000)} s`,
     `Relais : ${r ? r.open + '/' + r.total : 'inconnu'} · TURN : ${net && net.turn ? 'oui' : 'non'} · téléphones connectés : ${net ? net.peerCount() : 0}`,
+    `Accès au réseau local : ${rtcDiag.lan || 'inconnu'}`,
     `Tentatives de connexion directe : ${rtcDiag.pcs.length}`];
   rtcDiag.pcs.forEach((p, i) => lines.push(`#${i + 1} il y a ${Math.round((now - p.t) / 1000)} s · état ${p.conn}/${p.ice} · ici : ${fmt(p.local)} · en face : ${fmt(p.remote)}` + (p.log && p.log.length ? `\n   déroulé : ${p.log.map(x => `${x.s} ${x.t.toFixed(1)} s`).join(' → ')}` : '')));
   // Conclusion en clair
@@ -194,4 +195,20 @@ export function rtcReport(net) {
   else verdict = 'En cours…';
   lines.push('Conclusion : ' + verdict);
   return lines.join('\n');
+}
+
+// ---------- autorisation « Réseau local » de Chrome / Brave ----------
+// Chrome bloque les connexions vers les adresses de la maison tant que le site n'a pas
+// l'autorisation « Réseau local ». Entre deux Android sous Chrome/Brave, plus rien ne passe.
+export async function lanPermission() {
+  try { const s = await navigator.permissions.query({ name: 'local-network' }); rtcDiag.lan = s.state; return s.state; }
+  catch (e) { rtcDiag.lan = 'non concerné'; return null; }   // navigateur sans cette règle (Firefox, Safari…)
+}
+// Déclenche la demande d'autorisation (doit venir d'un appui sur un bouton)
+export async function askLan() {
+  try {
+    const c = new AbortController(); setTimeout(() => c.abort(), 4000);
+    await fetch('http://192.168.1.1/', { mode: 'no-cors', cache: 'no-store', targetAddressSpace: 'local', signal: c.signal });
+  } catch (e) {}
+  return lanPermission();
 }

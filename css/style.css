@@ -158,6 +158,9 @@ details summary{cursor:pointer;color:var(--blue);font-weight:500;min-height:44px
 .tech summary{font-size:14px;min-height:36px}
 .techOut{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;background:var(--tile);border:1.5px solid var(--tileb);border-radius:10px;padding:10px;margin:6px 0 8px;color:var(--ink)}
 .foot{margin-top:28px;text-align:center;font-size:13px;color:var(--soft)}
+.lanbox{border:2px solid var(--warn);border-radius:14px;padding:12px 14px;margin:14px 0;background:color-mix(in srgb,var(--warn) 8%,var(--tile))}
+.lanbox b{color:var(--warn)}
+.lanbox p{margin:6px 0 8px}
 .toast{position:fixed;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:12px 18px;border-radius:12px;font-weight:500;z-index:9;max-width:90vw;text-align:center}
 @media (prefers-reduced-motion:no-preference){.cur.pop .t{animation:pop .35s ease-out both}.cur.pop .t:nth-child(2){animation-delay:.04s}.cur.pop .t:nth-child(3){animation-delay:.08s}.cur.pop .t:nth-child(4){animation-delay:.12s}.cur.pop .t:nth-child(5){animation-delay:.16s}@keyframes pop{from{transform:translateY(14px);opacity:.2}to{transform:none;opacity:1}}
  .invite{animation:glow 1.6s ease-in-out infinite alternate}@keyframes glow{to{box-shadow:0 0 0 6px color-mix(in srgb,var(--warn) 18%,transparent)}}}

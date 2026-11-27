@@ -11,7 +11,7 @@ const store = {
 };
 // Prénoms : pas de caractères de contrôle ni d'inversion de sens d'écriture, 20 caractères max
 const cleanName = s => String(s || '').replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, '').trim().slice(0, 20);
-const APP_VERSION = '5';
+const APP_VERSION = '6';
 const COLORS = ['var(--p0)', 'var(--p1)', 'var(--p2)', 'var(--p3)'];
 const KB = ['azertyuiop', 'qsdfghjklm', 'wxcvbn'];
 const SCREENS = ['home', 'local', 'create', 'hostLobby', 'join', 'info', 'game'];
@@ -289,11 +289,31 @@ async function wake(on) {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && (H || G)) wake(true); });
 
+// ---------- autorisation « Réseau local » ----------
+async function refreshLan() {
+  const st = await N.lanPermission();
+  for (const box of document.querySelectorAll('[data-lan]')) {
+    box.classList.toggle('hidden', st !== 'prompt' && st !== 'denied');
+    const p = box.querySelector('[data-lantext]'), b = box.querySelector('[data-asklan]');
+    if (st === 'denied') { p.textContent = 'L\'accès au réseau local a été refusé : deux téléphones Android de la maison ne pourront pas se connecter. Pour le réactiver : touchez l\'icône à gauche de l\'adresse du site (ou Paramètres du navigateur → Paramètres des sites), puis « Réseau local » → Autoriser. Rechargez ensuite la page.'; b.classList.add('hidden'); }
+    else { p.textContent = 'Sans cette autorisation, deux téléphones Android (Chrome, Brave…) dans la même maison ne peuvent pas se connecter entre eux.'; b.classList.remove('hidden'); }
+  }
+  return st;
+}
+document.addEventListener('click', async e => {
+  if (!e.target.closest('[data-asklan]')) return;
+  const st = await N.askLan(); await refreshLan();
+  toast(st === 'granted' ? 'Accès au réseau local autorisé.' : st === 'denied' ? 'Accès refusé : voir la marche à suivre.' : 'Si une fenêtre s\'affiche, touchez « Autoriser ».');
+});
+// À l'ouverture ou à la jonction d'une salle (un appui sur bouton), on demande l'autorisation si besoin
+async function lanBeforeOnline() { const st = await N.lanPermission(); if (st === 'prompt') { await N.askLan(); } refreshLan(); }
+
 // ---------- diagnostic réseau ----------
 function friendlyError(d) {
   const e = String(d && (d.error && (d.error.message || d.error)) || d || '').toLowerCase();
   if (e.includes('password') || e.includes('decrypt')) return 'Les deux téléphones n\'utilisent pas le même code.';
-  return 'Les deux téléphones se sont trouvés, mais le réseau bloque la connexion directe entre eux (fréquent entre deux téléphones Android, même sur le même Wi-Fi, ou en 4G). La solution : activer un relais TURN (voir le README, « Ajouter un relais TURN »).';
+  if (N.rtcDiag.lan === 'prompt' || N.rtcDiag.lan === 'denied') return 'Les deux téléphones se sont trouvés, mais ce navigateur n\'a pas l\'autorisation « Réseau local ». Autorisez-la (encadré orange) sur les deux téléphones, puis recommencez.';
+  return 'Les deux téléphones se sont trouvés, mais le réseau bloque la connexion directe entre eux (souvent en 4G). La solution : activer un relais TURN (voir le README, « Ajouter un relais TURN »).';
 }
 function onNetError(d) {
   const m = friendlyError(d);
@@ -321,6 +341,7 @@ setInterval(() => {
     const d = diagText(net); el.textContent = d.bad ? d.t + ' — vérifiez la connexion internet.' : d.t; el.classList.toggle('bad', d.bad);
   }
   $('diagGame').classList.toggle('hidden', !net);
+  if (!$('join').classList.contains('hidden') || !$('hostLobby').classList.contains('hidden')) refreshLan();
   const rep = net ? `Version ${APP_VERSION} (protocole ${N.PROTO})\n` + N.rtcReport(net) : '';
   for (const el of document.querySelectorAll('.techOut')) el.textContent = rep;
   for (const el of document.querySelectorAll('details.tech')) el.classList.toggle('hidden', !net);
@@ -506,7 +527,7 @@ $('copyCode').onclick = async () => { if (!H) return; if (await copyText(N.fmtCo
 $('shareInvite').onclick = async () => { if (!H) return; try { await navigator.share({ title: 'L\'échelle des mots', text: inviteText() }); H.copied = true; } catch (e) {} renderLobby(); };
 $('startOnline').onclick = startOnline;
 $('closeRoom').onclick = closeRoom;
-$('doCreate').onclick = createRoom;
+$('doCreate').onclick = () => { lanBeforeOnline(); createRoom(); };
 
 // =====================================================================
 // INVITÉ
@@ -585,7 +606,7 @@ function renderJoin(note) {
     const b = $('netBanner'); b.innerHTML = `Reconnexion : dites ces émojis à ${esc(G.hostName)} pour revenir dans la partie.${emoHTML(G.emo)}`; b.classList.remove('hidden');
   }
 }
-$('doJoin').onclick = joinGame;
+$('doJoin').onclick = () => { lanBeforeOnline(); joinGame(); };
 $('cancelJoin').onclick = () => { if (G && G.net && G.hostId) G.net.send({ t: 'bye' }, G.hostId); guestEnd('Demande annulée', 'Vous pouvez rejoindre une autre partie quand vous voulez.'); show('home'); netPill(''); };
 $('pasteCode').onclick = async () => {
   try { const t = await navigator.clipboard.readText(); const c = extractCode(t); if (c) { $('codeIn').value = N.fmtCode(c); $('guestName').focus(); } else toast('Aucun code trouvé dans le presse-papiers.'); }
@@ -604,7 +625,7 @@ window.addEventListener('beforeunload', e => { if (H || (G && G.st === 'ok')) { 
 
 // ---------- navigation ----------
 $('goLocal').onclick = () => { drawLocalSetup(); show('local'); };
-$('goCreate').onclick = () => { drawCreate(); show('create'); };
+$('goCreate').onclick = () => { drawCreate(); show('create'); refreshLan(); };
 $('goJoin').onclick = () => openJoin('');
 $('go').onclick = () => { const a = $('cs').value.trim(), b = $('ce').value.trim(); startLocal(a, b); };
 document.addEventListener('click', e => { if (e.target.closest('[data-home]')) show('home'); });
@@ -613,7 +634,7 @@ function openJoin(code) {
   $('joinForm').classList.remove('hidden'); $('joinWait').classList.add('hidden');
   for (const li of $('gSteps').children) li.className = li.dataset.s === '1' && !code ? 'now' : li.dataset.s === '1' ? 'done' : li.dataset.s === '2' && code ? 'now' : '';
   $('codeIn').value = code ? N.fmtCode(code) : ''; $('guestName').value = cfg.myName; $('joinMsg').textContent = '';
-  show('join'); (code ? $('guestName') : $('codeIn')).focus();
+  show('join'); refreshLan(); (code ? $('guestName') : $('codeIn')).focus();
 }
 // Lien d'invitation : on lit le code puis on l'efface de la barre d'adresse et de l'historique
 function readHash() {
