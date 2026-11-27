@@ -11,6 +11,7 @@ const store = {
 };
 // Prénoms : pas de caractères de contrôle ni d'inversion de sens d'écriture, 20 caractères max
 const cleanName = s => String(s || '').replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, '').trim().slice(0, 20);
+const APP_VERSION = '4';
 const COLORS = ['var(--p0)', 'var(--p1)', 'var(--p2)', 'var(--p3)'];
 const KB = ['azertyuiop', 'qsdfghjklm', 'wxcvbn'];
 const SCREENS = ['home', 'local', 'create', 'hostLobby', 'join', 'info', 'game'];
@@ -50,7 +51,7 @@ const rec = store.get('echelle-record', { won: 0, stars: 0, played: 0 });
 $('dicoInfo').textContent = `Dictionnaire : ${dico.base[4].size} mots de 4 lettres et ${dico.base[5].size} mots de 5 lettres.`;
 const drawRecord = () => { $('record').textContent = rec.played ? `Sur ce téléphone : ${rec.won} échelle${rec.won > 1 ? 's' : ''} gravie${rec.won > 1 ? 's' : ''} sur ${rec.played}, ${rec.stars} étoile${rec.stars > 1 ? 's' : ''}.` : ''; };
 drawRecord();
-$('dicoInfo').textContent += ` Version ${N.PROTO}.`;
+$('appVersion').textContent = `L'échelle des mots · version ${APP_VERSION}`;
 
 function seg(el, items, key, cb) {
   el.innerHTML = items.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${cfg[key] == v}">${l}</button>`).join('');
@@ -299,6 +300,7 @@ function onNetError(d) {
   if (H) { H.lastErr = m; renderLobby(); toast('Connexion impossible avec un téléphone : voir le message.'); }
   if (G) { G.lastErr = m; renderJoin(m); }
 }
+N.rtcDiag.onFail = () => onNetError({ error: 'ice failed' });
 function diagText(net) {
   const r = net.relays(), n = net.peerCount();
   const parts = [r ? `${r.open}/${r.total} relais joignables` : 'relais : état inconnu', `${n} téléphone${n > 1 ? 's' : ''} connecté${n > 1 ? 's' : ''}`];
@@ -312,7 +314,15 @@ setInterval(() => {
     const d = diagText(net); el.textContent = d.bad ? d.t + ' — vérifiez la connexion internet.' : d.t; el.classList.toggle('bad', d.bad);
   }
   $('diagGame').classList.toggle('hidden', !net);
+  const rep = net ? `Version ${APP_VERSION} (protocole ${N.PROTO})\n` + N.rtcReport(net) : '';
+  for (const el of document.querySelectorAll('.techOut')) el.textContent = rep;
+  for (const el of document.querySelectorAll('details.tech')) el.classList.toggle('hidden', !net);
 }, 1500);
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-copydiag]'); if (!b) return;
+  const t = b.parentElement.querySelector('.techOut').textContent;
+  toast(await copyText(t) ? 'Diagnostic copié : collez-le dans votre message.' : 'Copie impossible : faites une capture d\'écran.');
+});
 // Au retour dans l'application (après être passé sur WhatsApp, par exemple) : on relance les relais
 // et, s'ils sont tous coupés, on se reconnecte à la salle.
 document.addEventListener('visibilitychange', () => {

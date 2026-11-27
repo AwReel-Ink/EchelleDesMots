@@ -61,6 +61,40 @@ export const EMOJIS = [
   ['🌙','lune'],['⭐','étoile'],['🌈','arc-en-ciel'],['🔥','feu'],['🌵','cactus'],['🌻','tournesol'],['🌲','sapin'],['⚓','ancre']
 ];
 
+
+// ---------- diagnostic des connexions directes (WebRTC) ----------
+// On observe chaque tentative de connexion pour savoir si les téléphones se trouvent,
+// quels chemins réseau ils proposent (local, public, relais) et pourquoi ça échoue.
+export const rtcDiag = { pcs: [], onFail: null, joinedAt: 0 };
+function countCand(o, cand) {
+  const m = / typ (\w+)/.exec(cand || ''); if (!m) return;
+  let k = m[1]; if (k === 'host') k = /\.local\s/.test(cand) ? 'local masqué' : 'local';
+  if (k === 'srflx') k = 'public'; if (k === 'prflx') k = 'découvert'; if (k === 'relay') k = 'relais TURN';
+  o[k] = (o[k] || 0) + 1;
+}
+function instrument() {
+  const Native = window.RTCPeerConnection;
+  if (!Native || Native.__echelle) return Native;
+  class PC extends Native {
+    constructor(cfg, ...rest) {
+      super(cfg, ...rest);
+      const r = { t: Date.now(), conn: 'new', ice: 'new', local: {}, remote: {}, failed: false };
+      this.__r = r; rtcDiag.pcs.push(r); if (rtcDiag.pcs.length > 12) rtcDiag.pcs.shift();
+      this.addEventListener('icecandidate', e => { if (e.candidate) countCand(r.local, e.candidate.candidate); });
+      const upd = () => {
+        r.conn = this.connectionState || r.conn; r.ice = this.iceConnectionState || r.ice;
+        if (!r.failed && (r.conn === 'failed' || r.ice === 'failed')) { r.failed = true; rtcDiag.onFail && rtcDiag.onFail(r); }
+      };
+      this.addEventListener('connectionstatechange', upd); this.addEventListener('iceconnectionstatechange', upd);
+    }
+    addIceCandidate(c, ...a) { try { countCand(this.__r.remote, c && (c.candidate ?? c)); } catch (e) {} return super.addIceCandidate(c, ...a); }
+    setRemoteDescription(d, ...a) { try { for (const l of String(d && d.sdp || '').split(/\r?\n/)) if (l.startsWith('a=candidate:')) countCand(this.__r.remote, l.slice(2)); } catch (e) {} return super.setRemoteDescription(d, ...a); }
+  }
+  PC.__echelle = true;
+  try { window.RTCPeerConnection = PC; } catch (e) {}
+  return PC;
+}
+
 let lib = null;
 async function loadLib() {
   if (lib) return lib;
@@ -77,6 +111,7 @@ const hook = (room, name, fn) => {
   try { room[name] = fn; } catch (e) {}
 };
 export async function openRoom(code) {
+  const PCclass = instrument(); rtcDiag.joinedAt = Date.now();
   const T = await loadLib();
   const roomId = hex(await sha256('echelle|salle|' + code)).slice(0, 40);
   const password = hex(await sha256('echelle|secret|' + code));
@@ -84,6 +119,7 @@ export async function openRoom(code) {
   let room = null, send = () => {}, gen = 0;
   const config = { appId: APP_ID, password, relayConfig: { redundancy: 6 } };
   if (TURN.length) config.turnConfig = TURN;
+  if (PCclass) config.rtcPolyfill = PCclass;
   function connect() {
     const g = ++gen, live = fn => (...a) => { if (g === gen) fn(...a); };
     config.onJoinError = live(d => h.err(d));
@@ -129,4 +165,26 @@ export async function safetyEmojis(net, peerId) {
     await new Promise(res => setTimeout(res, 200));
   }
   return null;
+}
+
+// Rapport de diagnostic (texte simple, à copier pour le support)
+export function rtcReport(net) {
+  const now = Date.now(), ua = navigator.userAgent;
+  const browser = navigator.brave ? 'Brave' : /Firefox\//.test(ua) ? 'Firefox' : /SamsungBrowser/.test(ua) ? 'Samsung' : /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'autre';
+  const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '?';
+  const r = net && net.relays(), fmt = o => Object.entries(o).map(([k, v]) => `${k} ${v}`).join(', ') || 'aucun';
+  const lines = [`${browser} / ${os} · en ligne depuis ${Math.round((now - rtcDiag.joinedAt) / 1000)} s`,
+    `Relais : ${r ? r.open + '/' + r.total : 'inconnu'} · TURN : ${net && net.turn ? 'oui' : 'non'} · téléphones connectés : ${net ? net.peerCount() : 0}`,
+    `Tentatives de connexion directe : ${rtcDiag.pcs.length}`];
+  rtcDiag.pcs.forEach((p, i) => lines.push(`#${i + 1} il y a ${Math.round((now - p.t) / 1000)} s · état ${p.conn}/${p.ice} · ici : ${fmt(p.local)} · en face : ${fmt(p.remote)}`));
+  // Conclusion en clair
+  let verdict;
+  const ok = rtcDiag.pcs.some(p => p.conn === 'connected' || p.ice === 'connected' || p.ice === 'completed');
+  const bad = rtcDiag.pcs.some(p => p.failed) || rtcDiag.pcs.some(p => now - p.t > 15000 && (p.ice === 'checking' || p.ice === 'new'));
+  if (ok) verdict = 'Connexion directe réussie.';
+  else if (bad) verdict = 'Les téléphones se trouvent, mais la connexion directe échoue : il faut un relais TURN (ou changer de réseau).';
+  else if (!rtcDiag.pcs.length && now - rtcDiag.joinedAt > 20000) verdict = 'Aucune tentative de connexion : les téléphones ne se sont pas trouvés par les relais (code ou versions différents, ou l\'autre téléphone n\'est pas dans la salle).';
+  else verdict = 'En cours…';
+  lines.push('Conclusion : ' + verdict);
+  return lines.join('\n');
 }
