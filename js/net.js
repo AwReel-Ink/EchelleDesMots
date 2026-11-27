@@ -68,8 +68,10 @@ export const EMOJIS = [
 export const rtcDiag = { pcs: [], onFail: null, joinedAt: 0 };
 function countCand(o, cand) {
   const m = / typ (\w+)/.exec(cand || ''); if (!m) return;
-  let k = m[1]; if (k === 'host') k = /\.local\s/.test(cand) ? 'local masqué' : 'local';
+  const addr = String(cand).trim().split(/\s+/)[4] || '';
+  let k = m[1]; if (k === 'host') k = /\.local$/.test(addr) ? 'local masqué' : 'local';
   if (k === 'srflx') k = 'public'; if (k === 'prflx') k = 'découvert'; if (k === 'relay') k = 'relais TURN';
+  if (!/\.local$/.test(addr)) k += addr.includes(':') ? ' IPv6' : ' IPv4';
   o[k] = (o[k] || 0) + 1;
 }
 function instrument() {
@@ -81,8 +83,11 @@ function instrument() {
       const r = { t: Date.now(), conn: 'new', ice: 'new', local: {}, remote: {}, failed: false };
       this.__r = r; rtcDiag.pcs.push(r); if (rtcDiag.pcs.length > 12) rtcDiag.pcs.shift();
       this.addEventListener('icecandidate', e => { if (e.candidate) countCand(r.local, e.candidate.candidate); });
+      r.log = [];
       const upd = () => {
         r.conn = this.connectionState || r.conn; r.ice = this.iceConnectionState || r.ice;
+        const s = r.ice + (r.conn !== r.ice ? '/' + r.conn : ''), last = r.log[r.log.length - 1];
+        if (!last || last.s !== s) r.log.push({ s, t: (Date.now() - r.t) / 1000 });
         if (!r.failed && (r.conn === 'failed' || r.ice === 'failed')) { r.failed = true; rtcDiag.onFail && rtcDiag.onFail(r); }
       };
       this.addEventListener('connectionstatechange', upd); this.addEventListener('iceconnectionstatechange', upd);
@@ -117,7 +122,9 @@ export async function openRoom(code) {
   const password = hex(await sha256('echelle|secret|' + code));
   const h = { msg() {}, join() {}, leave() {}, err() {} };
   let room = null, send = () => {}, gen = 0;
-  const config = { appId: APP_ID, password, relayConfig: { redundancy: 6 } };
+  // 30 s pour établir la connexion directe (10 s par défaut) : sur un réseau avec beaucoup
+  // d'adresses (IPv4 + IPv6, Wi-Fi + 4G), les vérifications prennent du temps.
+  const config = { appId: APP_ID, password, relayConfig: { redundancy: 6 }, handshakeTimeoutMs: 30000 };
   if (TURN.length) config.turnConfig = TURN;
   if (PCclass) config.rtcPolyfill = PCclass;
   function connect() {
@@ -176,7 +183,7 @@ export function rtcReport(net) {
   const lines = [`${browser} / ${os} · en ligne depuis ${Math.round((now - rtcDiag.joinedAt) / 1000)} s`,
     `Relais : ${r ? r.open + '/' + r.total : 'inconnu'} · TURN : ${net && net.turn ? 'oui' : 'non'} · téléphones connectés : ${net ? net.peerCount() : 0}`,
     `Tentatives de connexion directe : ${rtcDiag.pcs.length}`];
-  rtcDiag.pcs.forEach((p, i) => lines.push(`#${i + 1} il y a ${Math.round((now - p.t) / 1000)} s · état ${p.conn}/${p.ice} · ici : ${fmt(p.local)} · en face : ${fmt(p.remote)}`));
+  rtcDiag.pcs.forEach((p, i) => lines.push(`#${i + 1} il y a ${Math.round((now - p.t) / 1000)} s · état ${p.conn}/${p.ice} · ici : ${fmt(p.local)} · en face : ${fmt(p.remote)}` + (p.log && p.log.length ? `\n   déroulé : ${p.log.map(x => `${x.s} ${x.t.toFixed(1)} s`).join(' → ')}` : '')));
   // Conclusion en clair
   let verdict;
   const ok = rtcDiag.pcs.some(p => p.conn === 'connected' || p.ice === 'connected' || p.ice === 'completed');

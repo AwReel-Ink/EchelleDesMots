@@ -11,7 +11,7 @@ const store = {
 };
 // Prénoms : pas de caractères de contrôle ni d'inversion de sens d'écriture, 20 caractères max
 const cleanName = s => String(s || '').replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, '').trim().slice(0, 20);
-const APP_VERSION = '4';
+const APP_VERSION = '5';
 const COLORS = ['var(--p0)', 'var(--p1)', 'var(--p2)', 'var(--p3)'];
 const KB = ['azertyuiop', 'qsdfghjklm', 'wxcvbn'];
 const SCREENS = ['home', 'local', 'create', 'hostLobby', 'join', 'info', 'game'];
@@ -300,7 +300,14 @@ function onNetError(d) {
   if (H) { H.lastErr = m; renderLobby(); toast('Connexion impossible avec un téléphone : voir le message.'); }
   if (G) { G.lastErr = m; renderJoin(m); }
 }
-N.rtcDiag.onFail = () => onNetError({ error: 'ice failed' });
+N.rtcDiag.onFail = () => {
+  const net = (H && H.net) || (G && G.net);
+  // Un nouvel essai automatique (au plus une fois par minute), seulement si personne n'est connecté
+  if (net && net.peerCount() === 0 && (!net.retried || Date.now() - net.retried > 60000)) {
+    net.retried = Date.now(); toast('Connexion difficile : nouvel essai…'); setTimeout(() => net.refresh(), 1000); return;
+  }
+  onNetError({ error: 'ice failed' });
+};
 function diagText(net) {
   const r = net.relays(), n = net.peerCount();
   const parts = [r ? `${r.open}/${r.total} relais joignables` : 'relais : état inconnu', `${n} téléphone${n > 1 ? 's' : ''} connecté${n > 1 ? 's' : ''}`];
