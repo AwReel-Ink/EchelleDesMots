@@ -50,6 +50,7 @@ const rec = store.get('echelle-record', { won: 0, stars: 0, played: 0 });
 $('dicoInfo').textContent = `Dictionnaire : ${dico.base[4].size} mots de 4 lettres et ${dico.base[5].size} mots de 5 lettres.`;
 const drawRecord = () => { $('record').textContent = rec.played ? `Sur ce téléphone : ${rec.won} échelle${rec.won > 1 ? 's' : ''} gravie${rec.won > 1 ? 's' : ''} sur ${rec.played}, ${rec.stars} étoile${rec.stars > 1 ? 's' : ''}.` : ''; };
 drawRecord();
+$('dicoInfo').textContent += ` Version ${N.PROTO}.`;
 
 function seg(el, items, key, cb) {
   el.innerHTML = items.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${cfg[key] == v}">${l}</button>`).join('');
@@ -287,6 +288,40 @@ async function wake(on) {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && (H || G)) wake(true); });
 
+// ---------- diagnostic réseau ----------
+function friendlyError(d) {
+  const e = String(d && (d.error && (d.error.message || d.error)) || d || '').toLowerCase();
+  if (e.includes('password') || e.includes('decrypt')) return 'Les deux téléphones n\'utilisent pas le même code.';
+  return 'Les deux téléphones se sont trouvés, mais le réseau bloque la connexion directe entre eux (fréquent entre deux téléphones Android, même sur le même Wi-Fi, ou en 4G). La solution : activer un relais TURN (voir le README, « Ajouter un relais TURN »).';
+}
+function onNetError(d) {
+  const m = friendlyError(d);
+  if (H) { H.lastErr = m; renderLobby(); toast('Connexion impossible avec un téléphone : voir le message.'); }
+  if (G) { G.lastErr = m; renderJoin(m); }
+}
+function diagText(net) {
+  const r = net.relays(), n = net.peerCount();
+  const parts = [r ? `${r.open}/${r.total} relais joignables` : 'relais : état inconnu', `${n} téléphone${n > 1 ? 's' : ''} connecté${n > 1 ? 's' : ''}`];
+  if (net.turn) parts.push('relais TURN activé');
+  return { t: 'Réseau : ' + parts.join(' · '), bad: !!(r && r.total && r.open === 0) };
+}
+setInterval(() => {
+  const net = (H && H.net) || (G && G.net);
+  for (const id of ['diagH', 'diagG', 'diagGame']) {
+    const el = $(id); if (!net) { el.textContent = ''; continue; }
+    const d = diagText(net); el.textContent = d.bad ? d.t + ' — vérifiez la connexion internet.' : d.t; el.classList.toggle('bad', d.bad);
+  }
+  $('diagGame').classList.toggle('hidden', !net);
+}, 1500);
+// Au retour dans l'application (après être passé sur WhatsApp, par exemple) : on relance les relais
+// et, s'ils sont tous coupés, on se reconnecte à la salle.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  const net = (H && H.net) || (G && G.net); if (!net) return;
+  net.wake();
+  setTimeout(() => { const r = net.relays(); if (r && r.total && r.open === 0) { net.refresh(); toast('Reconnexion au réseau…'); } }, 2500);
+});
+
 // =====================================================================
 // HÔTE
 // =====================================================================
@@ -305,13 +340,13 @@ async function createRoom() {
   try { H.net = await N.openRoom(H.code); }
   catch (e) { H = null; info('Connexion impossible', 'Le module de jeu en ligne n\'a pas pu se charger. Vérifiez votre connexion internet puis réessayez.'); return; }
   H.selfId = H.net.selfId; H.seats[0].id = H.selfId;
-  H.net.onJoin(hostJoin); H.net.onLeave(hostLeave); H.net.onMessage(hostMsg);
+  H.net.onJoin(hostJoin); H.net.onLeave(hostLeave); H.net.onMessage(hostMsg); H.net.onError(onNetError);
   netPill('En ligne · hôte'); wake(true); renderLobby();
 }
 function hostJoin(id) {
   if (!H || typeof id !== 'string') return;
   if (!H.peers.has(id)) H.peers.set(id, { st: 'new', name: '', emo: undefined, times: [], back: false });
-  H.net.send({ t: 'host', name: H.name, max: H.max, n: H.seats.length, started: H.started }, id);
+  H.net.send({ t: 'host', v: N.PROTO, name: H.name, max: H.max, n: H.seats.length, started: H.started }, id);
 }
 function hostLeave(id) {
   if (!H) return; const r = H.peers.get(id); if (!r) return;
@@ -340,7 +375,7 @@ async function hostMsg(d, id) {
     if (H.started) { if (!S || !S.players.some(p => !p.on)) return refusePeer(id, 'La partie a déjà commencé.'); }
     else if (H.seats.length >= H.max) return refusePeer(id, 'La partie est complète.');
     if ([...H.peers.values()].filter(x => x.st === 'pending').length >= 3) return refusePeer(id, 'Trop de demandes en attente, réessayez dans un instant.');
-    r.back = r.st === 'gone' || H.started; r.st = 'pending'; r.name = name; r.emo = undefined;
+    H.lastErr = ''; r.back = r.st === 'gone' || H.started; r.st = 'pending'; r.name = name; r.emo = undefined;
     H.net.send({ t: 'wait' }, id); renderLobby(); renderApprove();
     r.emo = await N.safetyEmojis(H.net, id); renderLobby(); renderApprove();
     alertHost(`${name} ${r.back ? 'veut revenir' : 'veut rejoindre'} : vérifiez les émojis.`);
@@ -402,7 +437,7 @@ function renderLobby(status) {
   $('invites').innerHTML = H.started ? '' : invitesHTML();
   $('seatTitle').textContent = `Joueurs (${n}/${H.max})`;
   $('seats').innerHTML = Array.from({ length: H.max }, (_, i) => H.seats[i] ? `<div class="seat full" style="--pc:${COLORS[i]}"><span class="dot"></span>${esc(H.seats[i].name)}${i === 0 ? ' (vous, hôte)' : ''}</div>` : '<div class="seat">Place libre</div>').join('');
-  $('lobbyNote').textContent = status || (!H.net ? '' : full ? 'Partie complète : les nouvelles demandes sont refusées automatiquement.' : `${H.max - n} place${H.max - n > 1 ? 's' : ''} libre${H.max - n > 1 ? 's' : ''}. Vous pouvez aussi lancer sans attendre.`);
+  $('lobbyNote').textContent = status || (H.lastErr && n < 2 && !pending ? H.lastErr : null) || (!H.net ? '' : full ? 'Partie complète : les nouvelles demandes sont refusées automatiquement.' : `${H.max - n} place${H.max - n > 1 ? 's' : ''} libre${H.max - n > 1 ? 's' : ''}. Vous pouvez aussi lancer sans attendre.`);
   $('startOnline').disabled = !H.net || n < 2;
   $('copyInvite').disabled = $('copyCode').disabled = !H.net;
 }
@@ -461,22 +496,23 @@ $('doCreate').onclick = createRoom;
 // =====================================================================
 async function joinGame() {
   const code = extractCode($('codeIn').value), name = cleanName($('guestName').value);
-  if (!code) { $('joinMsg').textContent = 'Code invalide : il fait 12 caractères, par exemple 7K3Q-M9XD-TR42.'; return; }
+  if (!code) { $('joinMsg').textContent = N.codeProblem($('codeIn').value.replace(/^.*#/s, '')); return; }
   if (!name) { $('joinMsg').textContent = 'Indiquez votre prénom.'; $('guestName').focus(); return; }
   $('joinMsg').textContent = ''; cfg.myName = name; saveCfg();
   G = { code, name, net: null, hostId: null, hostName: '', st: 'search', emo: undefined, seats: [], max: 0, timer: 0 };
   $('joinForm').classList.add('hidden'); $('joinWait').classList.remove('hidden'); renderJoin();
   try { G.net = await N.openRoom(code); }
   catch (e) { G = null; info('Connexion impossible', 'Le module de jeu en ligne n\'a pas pu se charger. Vérifiez votre connexion internet puis réessayez.'); return; }
-  G.net.onJoin(() => {}); G.net.onLeave(guestLeave); G.net.onMessage(guestMsg);
+  G.net.onJoin(() => {}); G.net.onLeave(guestLeave); G.net.onMessage(guestMsg); G.net.onError(onNetError);
   netPill('En ligne'); wake(true);
-  G.timer = setTimeout(() => { if (G && !G.hostId) renderJoin('Toujours personne… Vérifiez le code, et que la personne qui vous invite a bien la salle ouverte à l\'écran.'); }, 25000);
+  G.timer = setTimeout(() => { if (G && !G.hostId) renderJoin(G.lastErr || 'Toujours personne… Vérifiez le code, et que la personne qui vous invite a bien la salle ouverte à l\'écran (pas seulement WhatsApp). Si ça ne vient toujours pas, essayez avec les deux téléphones sur le même Wi-Fi.'); }, 25000);
 }
 async function guestMsg(d, from) {
   if (!G || !d || typeof d !== 'object' || typeof d.t !== 'string') return;
   if (d.t === 'host') {
     if (G.hostId && G.hostId !== from) return;     // une seule autorité : le premier hôte rencontré
-    G.hostId = from; G.hostName = cleanName(d.name) || 'l\'hôte'; G.st = 'pending'; G.emo = undefined;
+    if (d.v !== N.PROTO) return guestEnd('Versions différentes', 'Les deux téléphones n\'ont pas la même version du jeu. Sur les deux, fermez complètement l\'application puis rouvrez-la (elle se met à jour toute seule), vérifiez que le numéro de version en bas de l\'accueil est le même, et recommencez.');
+    G.hostId = from; G.hostName = cleanName(d.name) || 'l\'hôte'; G.st = 'pending'; G.emo = undefined; G.lastErr = '';
     renderJoin(); G.net.send({ t: 'hello', name: G.name }, from);
     G.emo = await N.safetyEmojis(G.net, from); renderJoin();
     return;
@@ -576,4 +612,8 @@ let deferredPrompt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; $('installBtn').classList.remove('hidden'); });
 $('installBtn').onclick = async () => { if (!deferredPrompt) return; deferredPrompt.prompt(); try { await deferredPrompt.userChoice; } catch (e) {} deferredPrompt = null; $('installBtn').classList.add('hidden'); };
 if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) $('installHelp').textContent = 'L\'application est installée sur ce téléphone.';
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('controllerchange', () => {
+  // nouvelle version installée : on recharge tout de suite si aucune partie n'est en cours
+  if (!H && !G && !S && !sessionStorage.getItem('echelle-reloaded')) { try { sessionStorage.setItem('echelle-reloaded', '1'); } catch (e) {} location.reload(); }
+});
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') && !window.__TRYSTERO_MOCK__) navigator.serviceWorker.register('sw.js').catch(() => {});

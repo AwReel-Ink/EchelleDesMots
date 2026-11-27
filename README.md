@@ -30,11 +30,30 @@ Il n'y a aucun serveur à vous : le site est statique (GitHub Pages) et les tél
 
 Pendant la partie, seul le joueur dont c'est le tour peut jouer. Le minuteur (30, 60 ou 90 s) fait passer la main si quelqu'un tarde. Si un mot absent du dictionnaire est proposé, l'hôte décide de l'accepter ou non. Un joueur qui perd la connexion revient avec le même lien, après une nouvelle vérification des émojis.
 
+## Dépannage : « je ne vois pas l'autre joueur dans la salle »
+
+Sous la liste des joueurs, une ligne **Réseau** indique combien de relais sont joignables et combien de téléphones sont connectés.
+
+1. **L'hôte reste sur l'écran de la salle.** Après avoir envoyé l'invitation sur WhatsApp, revenez dans le jeu. Au retour, l'app relance d'elle-même la connexion si elle a été coupée.
+2. **Message « le réseau bloque la connexion directe ».** Les deux téléphones se sont bien trouvés, mais le lien direct est impossible. C'est fréquent en 4G/5G, et aussi entre deux téléphones Android sur le même Wi-Fi : Chrome y masque les adresses locales, et beaucoup de box ne savent pas renvoyer une connexion vers leur propre réseau. Dans les deux cas, la solution est le relais TURN (voir ci-dessous).
+3. **« 0 relais joignable ».** Le téléphone n'a pas accès à internet, ou un bloqueur empêche les connexions WebSocket. Dans Brave, essayez en désactivant les Shields pour le site.
+4. **« Toujours personne… » sans message d'erreur.** Vérifiez que l'hôte a la salle ouverte à l'écran. Une faute de frappe dans le code est signalée tout de suite (le dernier caractère sert de contrôle), et les confusions 5/S, 8/B, 2/Z, 6/G, V/U sont corrigées automatiquement.
+5. **« Versions différentes ».** Sur les deux téléphones, fermez complètement l'app puis rouvrez-la. Le numéro de version est affiché en bas de l'accueil.
+
+### Ajouter un relais TURN (gratuit)
+
+1. Créez un compte gratuit sur Metered Open Relay : https://www.metered.ca/tools/openrelay/
+2. Dans le tableau de bord, ouvrez **TURN Server**, puis « Add New Credential ».
+3. Recopiez les adresses `turn:` avec le nom d'utilisateur et le mot de passe dans `js/config.js`.
+4. Changez `VERSION` dans `sw.js`, puis publiez.
+
+Le relais ne sert qu'aux téléphones qui ne peuvent pas se connecter directement, et il ne voit que des données chiffrées. Le fichier étant public sur GitHub, quelqu'un pourrait utiliser votre quota : en cas d'abus, supprimez l'identifiant dans Metered et créez-en un autre.
+
 ## Sécurité : ce qui est fait et pourquoi
 
 | Risque | Protection |
 |---|---|
-| Deviner le code | 12 caractères tirés au hasard (`crypto.getRandomValues`), soit environ 10¹⁸ possibilités. Le code ne vit que le temps de la partie. |
+| Deviner le code | 11 caractères tirés au hasard (`crypto.getRandomValues`) + 1 caractère de contrôle, soit environ 4 × 10¹⁵ possibilités. Le code ne vit que le temps de la partie, et l'hôte doit de toute façon accepter chaque joueur. |
 | Les relais publics lisent les échanges | Le nom de salle et le mot de passe sont des empreintes SHA-256 du code. Le code ne circule donc jamais, et les relais (réseau Nostr) ne voient que des données chiffrées (AES-GCM). |
 | Quelqu'un s'intercale entre deux téléphones | Les 3 émojis sont calculés à partir des empreintes des clés de chiffrement des deux téléphones. Un intermédiaire produirait des émojis différents. |
 | Un inconnu entre dans la salle | Personne n'entre sans l'accord de l'hôte. Le nombre de places est fixé à l'avance, et la salle se ferme quand elle est pleine ou que la partie commence. |
@@ -43,7 +62,7 @@ Pendant la partie, seul le joueur dont c'est le tour peut jouer. Le minuteur (30
 | Injection de code dans la page | Une politique de sécurité (CSP) n'autorise que les scripts du site et la bibliothèque réseau. |
 | Le lien reste dans l'historique | Le code est retiré de la barre d'adresse dès sa lecture. La partie après le `#` n'est jamais envoyée à GitHub. |
 
-Limites honnêtes : sur certains réseaux (quelques box 4G ou réseaux d'entreprise), la connexion directe entre téléphones est impossible sans serveur relais (TURN). Le cas échéant, il faudra en ajouter un (option `turnConfig` dans `js/net.js`). Le seul vrai point faible reste le message WhatsApp lui-même, qui est chiffré de bout en bout.
+Limites honnêtes : sur certains réseaux (quelques box 4G ou réseaux d'entreprise), la connexion directe entre téléphones est impossible sans serveur relais (TURN). Voir « Ajouter un relais TURN » plus haut. Le seul vrai point faible reste le message WhatsApp lui-même, qui est chiffré de bout en bout.
 
 ## Structure
 
@@ -51,7 +70,8 @@ Limites honnêtes : sur certains réseaux (quelques box 4G ou réseaux d'entrepr
 - `css/style.css` : le style
 - `js/app.js` : l'interface, le mode local, l'hôte et l'invité
 - `js/game.js` : les règles, partagées par tous les modes
-- `js/net.js` : le code de partie, la salle chiffrée et les émojis
+- `js/net.js` : le code de partie, la salle chiffrée, les émojis et la reconnexion
+- `js/config.js` : le relais TURN (facultatif)
 - `js/words.js` : le dictionnaire (mots de 4 et 5 lettres, sans accents)
 - `sw.js` et `manifest.webmanifest` : l'installation et le jeu hors ligne
 - `icons/` : les icônes de l'app
