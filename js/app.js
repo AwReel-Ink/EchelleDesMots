@@ -12,7 +12,7 @@ const store = {
 };
 // Prénoms : pas de caractères de contrôle ni d'inversion de sens d'écriture, 20 caractères max
 const cleanName = s => String(s || '').replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, '').trim().slice(0, 20);
-const APP_VERSION = '9';
+const APP_VERSION = '10';
 const COLORS = ['var(--p0)', 'var(--p1)', 'var(--p2)', 'var(--p3)'];
 const KB = ['azertyuiop', 'qsdfghjklm', 'wxcvbn'];
 const SCREENS = ['home', 'local', 'create', 'hostLobby', 'join', 'info', 'game'];
@@ -273,7 +273,23 @@ function wperm() {
   if (V.wkey !== S.gid || !V.wperm || V.wperm.length !== n) { V.wkey = S.gid; V.wperm = [...Array(n).keys()]; V.wsel = []; }
   return V.wperm;
 }
+// Nouveaux mots trouvés depuis le dernier affichage : bulle animée (bonus en doré, case en vert)
+function floatGain(f) {
+  const el = document.createElement('div'), bonus = f.s < 0, pts = S.scores ? ` +${f.w.length}` : '';
+  el.className = 'floater' + (bonus ? '' : ' slotgain'); el.setAttribute('role', 'status');
+  el.innerHTML = bonus ? `★ Mot bonus !${pts}<small>${esc(f.w)}</small>` : `✓ ${esc(E.U(f.w))}${pts}`;
+  document.body.appendChild(el); setTimeout(() => el.remove(), 1900);
+  if (bonus) try { navigator.vibrate && navigator.vibrate([40, 50, 40]); } catch (e) {}
+}
+function newFinds() {
+  if (V.fKey !== S.gid) { V.fKey = S.gid; V.fN = S.found.length; return; }   // nouveau niveau : rien à fêter
+  if (S.found.length <= V.fN) { V.fN = S.found.length; return; }
+  const news = S.found.slice(V.fN); V.fN = S.found.length;
+  const b = news.filter(f => f.s < 0).pop(); if (b) { V.newW = b.w; clearTimeout(V.newT); V.newT = setTimeout(() => { V.newW = ''; }, 1500); }
+  news.forEach((f, i) => setTimeout(() => floatGain(f), i * 350));
+}
 function renderWheel(act) {
+  newFinds();
   const L = S.letters, n = L.length, perm = wperm(), w = V.wsel.map(i => L[i]).join('');
   const left = S.slots.length - Wh.filled(S);
   $('wProg').innerHTML = S.over ? (S.won ? 'Toutes les cases sont remplies !' : 'Niveau terminé') : `Trouve ces <em>${S.slots.length} mots</em> · encore ${left}`;
@@ -288,7 +304,7 @@ function renderWheel(act) {
   $('wheel').innerHTML = `<svg viewBox="0 0 100 100"><polyline points="${pts}" fill="none" stroke="var(--pc)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" opacity=".6"/></svg>` +
     perm.map((li, k) => { const [x, y] = wpos(k, n); return `<button type="button" class="wl${V.wsel.includes(li) ? ' on' : ''}" data-i="${li}" style="left:${x}%;top:${y}%"${act ? '' : ' disabled'}>${esc(L[li])}</button>`; }).join('');
   const bonus = S.found.filter(f => f.s < 0);
-  $('wFound').innerHTML = bonus.length ? `<p class="small" style="width:100%;margin:0">Mots bonus (${bonus.length}) :</p>` + bonus.map(f => `<span class="chip" style="--pc:${COLORS[f.p]}">${esc(f.w)}</span>`).join('')
+  $('wFound').innerHTML = bonus.length ? `<p class="small" style="width:100%;margin:0">Mots bonus (${bonus.length}) :</p>` + bonus.map(f => `<span class="chip${f.w === V.newW ? ' new' : ''}" style="--pc:${COLORS[f.p]}">${esc(f.w)}</span>`).join('')
     : `<p class="small" style="margin:0">Les autres mots trouvés comptent en bonus · ${S.total} mots possibles</p>`;
 }
 function wheelAdd(i) {

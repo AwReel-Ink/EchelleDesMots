@@ -245,3 +245,11 @@ details summary{cursor:pointer;color:var(--acc);font-weight:800;min-height:44px;
 @media (prefers-reduced-motion:no-preference){.cur.pop .t{animation:pop .35s ease-out both}.cur.pop .t:nth-child(2){animation-delay:.04s}.cur.pop .t:nth-child(3){animation-delay:.08s}.cur.pop .t:nth-child(4){animation-delay:.12s}.cur.pop .t:nth-child(5){animation-delay:.16s}.cur.pop .t:nth-child(6){animation-delay:.2s}.cur.pop .t:nth-child(7){animation-delay:.24s}.invite{animation:glow 1.6s ease-in-out infinite alternate}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media(max-width:480px){header.top:has(.pill:not(.hidden)) h1{display:none}}
+/* roue : bulle « mot bonus » / « mot trouvé » */
+#wheelBox{position:relative}
+.floater{position:fixed;left:50%;top:40vh;z-index:9;pointer-events:none;padding:12px 22px;border-radius:999px;font:800 26px/1.05 "Baloo 2",Nunito,system-ui,sans-serif;color:#4a3000;background:var(--gold);box-shadow:0 6px 0 #c88a00,0 12px 30px rgba(0,0,0,.25);white-space:nowrap;text-align:center;transform:translate(-50%,0);animation:floatup 1.8s ease-out forwards}
+.floater small{display:block;font-size:16px;margin-top:3px;letter-spacing:.08em;text-transform:uppercase}
+.floater.slotgain{background:var(--ok);color:#fff;box-shadow:0 6px 0 var(--ok2),0 12px 30px rgba(0,0,0,.2)}
+@keyframes floatup{0%{opacity:0;transform:translate(-50%,24px) scale(.5)}14%{opacity:1;transform:translate(-50%,0) scale(1.12)}24%{transform:translate(-50%,0) scale(1)}78%{opacity:1;transform:translate(-50%,-12px)}100%{opacity:0;transform:translate(-50%,-70px) scale(.92)}}
+.chip.new{animation:pop .5s ease-out,sparkle 1.4s ease-out}
+@keyframes sparkle{30%{box-shadow:0 0 0 6px var(--gold),0 0 18px var(--gold)}}

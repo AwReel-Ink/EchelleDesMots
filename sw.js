@@ -1,6 +1,6 @@
 // Service worker : l'application fonctionne hors ligne (partie sur ce téléphone).
 // Changez VERSION à chaque mise à jour du site pour que les téléphones récupèrent la nouvelle version.
-const VERSION = 'echelle-v9';
+const VERSION = 'echelle-v10';
 const SHELL = [
   './', './index.html', './css/style.css', './js/app.js', './js/game.js', './js/net.js', './js/words.js', './js/config.js', './js/relay.js', './js/dico.js', './js/wheel.js', './js/hangman.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png'
