@@ -86,7 +86,7 @@ export function newLevel(o, prev) {
   let secret = '';
   if (o.mode === 'roue') {
     const w = Wh.create(len, o.diff); if (!w) return { err: 'Aucune roue trouvée, réessayez.' };
-    Object.assign(st, w);
+    Object.assign(st, w.state); secret = w.secret;
   } else if (o.mode === 'pendu') {
     const h = Hg.create(len, o.diff); if (!h) return { err: 'Aucun mot trouvé, réessayez.' };
     Object.assign(st, h.state); secret = h.secret;

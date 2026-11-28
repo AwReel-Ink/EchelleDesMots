@@ -12,11 +12,16 @@ const store = {
 };
 // Prénoms : pas de caractères de contrôle ni d'inversion de sens d'écriture, 20 caractères max
 const cleanName = s => String(s || '').replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, '').trim().slice(0, 20);
-const APP_VERSION = '8';
+const APP_VERSION = '9';
 const COLORS = ['var(--p0)', 'var(--p1)', 'var(--p2)', 'var(--p3)'];
 const KB = ['azertyuiop', 'qsdfghjklm', 'wxcvbn'];
 const SCREENS = ['home', 'local', 'create', 'hostLobby', 'join', 'info', 'game'];
-const show = id => { for (const s of SCREENS) $(s).classList.toggle('hidden', s !== id); window.scrollTo(0, 0); };
+const show = id => {
+  for (const s of SCREENS) $(s).classList.toggle('hidden', s !== id);
+  if (id === 'home' || id === 'local') document.body.dataset.mode = cfg.mode;
+  if (id === 'create' || id === 'hostLobby') document.body.dataset.mode = H ? H.mode : cfg.hMode;
+  window.scrollTo(0, 0);
+};
 let toastT = 0;
 function toast(t) { const el = $('toast'); el.textContent = t; el.classList.remove('hidden'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.add('hidden'), 2600); }
 function info(title, text) { $('infoTitle').textContent = title; $('infoText').textContent = text; show('info'); netPill(''); }
@@ -93,6 +98,7 @@ function drawOpts(box, p) {
     <label class="f">Difficulté</label><div class="seg" data-o="diff"></div><p class="small" data-o="help" style="margin:4px 0 0"></p>`;
   const q = o => box.querySelector(`[data-o="${o}"]`);
   const upd = () => {
+    document.body.dataset.mode = cfg[k('mode')];
     q('help').textContent = DIFF_HELP[cfg[k('mode')]][cfg[k('diff')]];
     if (!p) { $('ladderOnlyL').classList.toggle('hidden', cfg.mode !== 'echelle'); $('rulesL').innerHTML = '<ol class="rules">' + RULES[cfg.mode].map(r => `<li>${r}</li>`).join('') + '</ol><p class="small">' + SCORE_RULES + '</p>'; }
   };
@@ -126,6 +132,24 @@ let H = null, G = null;             // hôte, invité
 const canAct = () => !!S && !S.over && (V.mode === 'local' || S.turn === V.me);
 const cur = () => E.cur(S);
 const P = () => S.players[S.turn];
+function shake() {
+  if (!S || $('game').classList.contains('hidden')) return;
+  const el = $(S.mode === 'roue' ? 'wWord' : S.mode === 'pendu' ? 'hMask' : 'cur');
+  el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake');
+  try { navigator.vibrate && navigator.vibrate(60); } catch (e) {}
+}
+function confetti() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const c = document.createElement('canvas'), x = c.getContext('2d'); c.className = 'confetti'; document.body.appendChild(c);
+  const W = c.width = innerWidth, Hh = c.height = innerHeight, cols = ['#ffb81f', '#4f5bff', '#e5484d', '#12a46f', '#b145e9', '#22d3a6', '#ff5fa8'];
+  const ps = Array.from({ length: 140 }, () => ({ x: W / 2 + (Math.random() - .5) * W * .3, y: Hh * .35, vx: (Math.random() - .5) * 14, vy: -Math.random() * 14 - 4, s: 6 + Math.random() * 7, r: Math.random() * 6, vr: (Math.random() - .5) * .3, c: cols[Math.floor(Math.random() * cols.length)] }));
+  const t0 = performance.now();
+  (function f(t) {
+    x.clearRect(0, 0, W, Hh);
+    for (const p of ps) { p.vy += .35; p.x += p.vx; p.y += p.vy; p.vx *= .99; p.r += p.vr; x.save(); x.translate(p.x, p.y); x.rotate(p.r); x.fillStyle = p.c; x.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); x.restore(); }
+    if (t - t0 < 2600) requestAnimationFrame(f); else c.remove();
+  })(t0);
+}
 function say(t, k, html) { const m = $('msg'); m.className = 'msg ' + (k || ''); if (html) m.innerHTML = html; else m.textContent = t || ''; }
 
 // ---------- niveaux ----------
@@ -174,6 +198,7 @@ function enterGame() {
   $('win').classList.add('hidden'); $('playZone').classList.remove('hidden'); $('netBanner').classList.add('hidden');
   say(S.note.t, S.note.k); render(true); if (S.over) finish();
 }
+const initial = n => (String(n).trim()[0] || '?').toUpperCase();
 const DONE = { echelle: 'Échelle gravie !', roue: 'Niveau réussi !', pendu: 'Mot trouvé !' };
 function turnText() {
   if (S.over) return S.won ? DONE[S.mode] : (S.mode === 'pendu' ? 'Perdu…' : 'Niveau terminé');
@@ -187,13 +212,17 @@ function render(pop) {
   document.documentElement.style.setProperty('--pc', S.over ? 'var(--ok)' : COLORS[S.turn]);
   $('stage').style.setProperty('--n', S.len);
   for (const [id, md] of [['ladderBox', 'echelle'], ['wheelBox', 'roue'], ['hangBox', 'pendu']]) $(id).classList.toggle('hidden', m !== md);
-  $('lvlInfo').textContent = `${E.MODES[m]} · niveau ${S.level} · ${S.len} lettres`;
+  document.body.dataset.mode = m;
+  $('hudMode').textContent = E.MODES[m]; $('hudLevel').textContent = `Niveau ${S.level}`;
+  $('hudLen').innerHTML = `<i aria-hidden="true">${'<b></b>'.repeat(S.len)}</i> ${m === 'roue' ? 'Roue de' : m === 'pendu' ? 'Mot de' : 'Mots de'} ${S.len} lettres`;
+  $('turnBar').style.setProperty('--pc', S.over ? 'var(--ok)' : COLORS[S.turn]);
+  $('turnAv').textContent = S.over ? '★' : initial(P().name);
   if (m === 'roue') renderWheel(act); else if (m === 'pendu') renderHang(act); else renderLadder(act, pop);
   // équipe et chiffres
   $('turn').textContent = $('turnTop').textContent = turnText();
   for (const id of ['turn', 'turnTop']) $(id).style.setProperty('--pc', S.over ? 'var(--ok)' : COLORS[S.turn]);
-  $('team').innerHTML = S.players.map((p, i) => `<span class="mate${i === S.turn && !S.over ? ' on' : ''}${p.on ? '' : ' gone'}" style="--pc:${COLORS[i]}"><span class="dot${p.on ? '' : ' off'}"></span>${esc(p.name)}${i === V.me ? ' (vous)' : ''}</span>`).join('');
-  const st = m === 'roue' ? [S.found.length, S.need] : m === 'pendu' ? [S.errors, S.maxErr] : [S.chain.length - 1, S.opt];
+  $('team').innerHTML = S.players.map((p, i) => `<span class="mate${i === S.turn && !S.over ? ' on' : ''}${p.on ? '' : ' gone'}" style="--pc:${COLORS[i]}"><span class="avatar">${esc(initial(p.name))}</span>${esc(p.name)}${i === V.me ? ' (vous)' : ''}${S.scores ? `<span class="pts">${p.score}</span>` : ''}</span>`).join('');
+  const st = m === 'roue' ? [Wh.filled(S), S.slots.length] : m === 'pendu' ? [S.errors, S.maxErr] : [S.chain.length - 1, S.opt];
   $('sMoves').textContent = st[0]; $('sOpt').textContent = st[1]; $('sHints').textContent = S.hints;
   $('sMovesL').textContent = STATS[m][0]; $('sOptL').textContent = STATS[m][1];
   renderScores();
@@ -246,13 +275,21 @@ function wperm() {
 }
 function renderWheel(act) {
   const L = S.letters, n = L.length, perm = wperm(), w = V.wsel.map(i => L[i]).join('');
-  $('wProg').textContent = S.won ? `Niveau réussi : ${S.found.length} mots trouvés !` : `${S.found.length} / ${S.need} mots trouvés` + (S.total > S.need ? ` · ${S.total} possibles` : '');
-  $('wWord').innerHTML = w ? [...w].map(l => `<span class="t">${esc(l)}</span>`).join('')
-    : S.hint.t ? [...S.hint.t].map(c => `<span class="t ghost">${c === '_' ? '' : esc(c)}</span>`).join('') : '<span class="t ghost"></span>';
+  const left = S.slots.length - Wh.filled(S);
+  $('wProg').innerHTML = S.over ? (S.won ? 'Toutes les cases sont remplies !' : 'Niveau terminé') : `Trouve ces <em>${S.slots.length} mots</em> · encore ${left}`;
+  $('wSlots').innerHTML = S.slots.map((len, i) => {
+    const f = S.found.find(x => x.s === i), ans = S.answers[i] || '';
+    const word = f ? f.w : ans || (S.hint.s === i ? S.hint.t : '');
+    const cls = f ? 'slot done' : ans ? 'slot missed' : 'slot';
+    return `<span class="${cls}" style="${f ? '--pc:' + COLORS[f.p] : ''}" aria-label="Mot de ${len} lettres${f ? ' : ' + esc(f.w) : ''}">${[...Array(len)].map((_, k) => { const c = word[k] && word[k] !== '_' ? word[k] : ''; return `<i class="${!f && !ans && c ? 'h' : ''}">${esc(c)}</i>`; }).join('')}</span>`;
+  }).join('');
+  $('wWord').innerHTML = w ? [...w].map(l => `<span class="t">${esc(l)}</span>`).join('') : '<span class="t ghost"></span>';
   const pts = V.wsel.map(i => wpos(perm.indexOf(i), n).map(v => v.toFixed(1)).join(',')).join(' ');
-  $('wheel').innerHTML = `<svg viewBox="0 0 100 100"><polyline points="${pts}" fill="none" stroke="var(--pc)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/></svg>` +
+  $('wheel').innerHTML = `<svg viewBox="0 0 100 100"><polyline points="${pts}" fill="none" stroke="var(--pc)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" opacity=".6"/></svg>` +
     perm.map((li, k) => { const [x, y] = wpos(k, n); return `<button type="button" class="wl${V.wsel.includes(li) ? ' on' : ''}" data-i="${li}" style="left:${x}%;top:${y}%"${act ? '' : ' disabled'}>${esc(L[li])}</button>`; }).join('');
-  $('wFound').innerHTML = S.found.map(f => `<span class="chip" style="${f.p >= 0 ? '--pc:' + COLORS[f.p] : ''}">${esc(f.w)}</span>`).join('') || '<span class="small">Aucun mot trouvé pour l\'instant.</span>';
+  const bonus = S.found.filter(f => f.s < 0);
+  $('wFound').innerHTML = bonus.length ? `<p class="small" style="width:100%;margin:0">Mots bonus (${bonus.length}) :</p>` + bonus.map(f => `<span class="chip" style="--pc:${COLORS[f.p]}">${esc(f.w)}</span>`).join('')
+    : `<p class="small" style="margin:0">Les autres mots trouvés comptent en bonus · ${S.total} mots possibles</p>`;
 }
 function wheelAdd(i) {
   if (!canAct() || V.wsel.includes(i)) return;
@@ -287,22 +324,24 @@ const HANG = ['<line class="gal" x1="8" y1="104" x2="70" y2="104"/>', '<line cla
   '<line class="man" x1="82" y1="38" x2="82" y2="66"/>', '<line class="man" x1="82" y1="46" x2="70" y2="58"/>', '<line class="man" x1="82" y1="46" x2="94" y2="58"/>',
   '<path class="man" d="M82 66 L72 86 M82 66 L92 86"/>'];
 function renderHang() {
+  $('hLives').innerHTML = [...Array(S.maxErr)].map((_, i) => `<span class="${i < S.maxErr - S.errors ? '' : 'lost'}" aria-hidden="true">♥</span>`).join('') + `<span class="small" style="align-self:center;margin-left:8px;color:var(--soft)">${S.maxErr - S.errors} ${plur(S.maxErr - S.errors, 'vie', 'vies')}</span>`;
   const k = S.over && !S.won ? HANG.length : Math.round(S.errors / S.maxErr * HANG.length);
   $('hang').innerHTML = HANG.slice(0, k).join('');
   const shown = S.word || S.mask;
   $('hMask').innerHTML = [...shown].map((c, i) => `<span class="t${S.mask[i] !== '_' ? ' open' : S.word ? ' got' : ''}">${c === '_' ? '' : esc(c)}</span>`).join('');
   const bad = [...S.tried].filter(l => !(S.word || S.mask).includes(l) || (!S.word && !S.mask.includes(l)));
-  $('hInfo').innerHTML = `Erreurs : <b>${S.errors}</b> / ${S.maxErr}` + (bad.length ? ` · lettres absentes : ${esc(bad.map(E.U).join(' '))}` : '');
+  $('hInfo').innerHTML = bad.length ? `Lettres absentes : <b>${esc(bad.map(E.U).join(' '))}</b>` : 'Propose une lettre au clavier.';
 }
 // ----- scores -----
 function scoresHTML() {
   return S.players.map((p, i) => ({ p, i })).sort((a, b) => b.p.score - a.p.score)
-    .map(({ p, i }, r) => `<div class="scorerow" style="--pc:${COLORS[i]}"><span class="rk">${r + 1}</span><span>${esc(p.name)}${i === V.me ? ' (vous)' : ''}</span><b>${p.score}</b></div>`).join('');
+    .map(({ p, i }, r) => `<div class="scorerow" style="--pc:${COLORS[i]}"><span class="rk">${r + 1}</span><span class="avatar">${esc(initial(p.name))}</span><span>${esc(p.name)}${i === V.me ? ' (vous)' : ''}</span><b>${p.score}</b></div>`).join('');
 }
 function renderScores() { $('scoreCard').classList.toggle('hidden', !S.scores); if (S.scores) $('scores').innerHTML = scoresHTML(); }
 
 function finish() {
   const st = E.stars(S), m = S.mode;
+  if (S.won && V.party !== S.gid) { V.party = S.gid; confetti(); }
   if (V.recorded !== S.gid) { V.recorded = S.gid; rec.played++; if (S.won) { rec.won++; rec.stars += st; } store.set('echelle-record', rec); drawRecord(); }
   $('playZone').classList.add('hidden'); const w = $('win'); w.classList.remove('hidden'); w.classList.toggle('lost', !S.won);
   const stars = `<div class="stars" aria-label="${st} étoiles sur 3">${'★'.repeat(st)}<span class="off">${'★'.repeat(3 - st)}</span></div>`;
@@ -314,7 +353,7 @@ function finish() {
       : `<h3>Niveau abandonné</h3><p>Il fallait relier ${E.U(S.a)} à ${E.U(S.b)}.</p>`) +
       (same ? '' : `<p class="small">${S.won && moves === S.opt ? 'Un autre chemin parfait' : 'Un chemin le plus court'} :</p><p class="sol">${esc((s || []).join(' → '))}</p>`);
   } else if (m === 'roue') {
-    const left = Wh.subwords(S.letters.join('')).filter(x => !S.found.some(f => f.w === x));
+    const left = Wh.subwords(S.letters.join('')).filter(x => !S.found.some(f => f.w === x) && !S.answers.includes(x));
     html = (S.won ? `<h3>Niveau réussi !</h3>${stars}` : '<h3>Niveau abandonné</h3>') + `<p>${S.found.length} ${plur(S.found.length, 'mot trouvé', 'mots trouvés')}${hints}.</p>` +
       (left.length ? `<p class="small">D'autres mots possibles :</p><p class="sol">${esc(left.slice(0, 30).join(' · '))}${left.length > 30 ? ' …' : ''}</p>` : '<p>Tous les mots possibles ont été trouvés !</p>');
   } else {
@@ -339,7 +378,7 @@ function intent(type, data = {}) {
   }
   const seat = V.mode === 'local' ? S.turn : V.me;
   const r = handle(seat, type, data);
-  if (r) say(r.err, 'err', r.html);
+  if (r) { say(r.err, 'err', r.html); shake(); }
 }
 const txt12 = x => typeof x === 'string' ? x.slice(0, 12) : '';
 function handle(seat, type, d) {
@@ -359,12 +398,13 @@ function handle(seat, type, d) {
       E.play(S, w, seat); break;
     }
     case 'word': {
-      if (m !== 'roue') return { err: 'Action inconnue.' };
+      if (m !== 'roue' || !Array.isArray(SECRET)) return { err: 'Action inconnue.' };
       const w = E.norm(txt12(d.w)), c = Wh.check(S, w); if (c.err) return { err: c.err };
-      S.found.push({ w, p: seat }); E.award(S, seat, w.length);
-      if (S.hint.t && S.hint.t.length === w.length && w.startsWith(S.hint.t.replace(/_/g, ''))) S.hint = { t: '' };
-      if (S.found.length >= S.need) { S.over = true; S.won = true; S.deadline = 0; S.note = { k: 'ok', t: `${who} trouve ${E.U(w)} : niveau réussi !` }; }
-      else { E.advance(S); S.note = { k: 'ok', t: `${who} trouve ${E.U(w)} (+${w.length}). ${S.found.length}/${S.need}.` + next() }; }
+      const s = Wh.slotOf(S, SECRET, w);
+      S.found.push({ w, p: seat, s }); E.award(S, seat, w.length);
+      if (s >= 0 && S.hint.s === s) S.hint = { s: -1, t: '' };
+      if (Wh.filled(S) >= S.slots.length) { S.over = true; S.won = true; S.deadline = 0; S.answers = SECRET.slice(); S.note = { k: 'ok', t: `${who} trouve ${E.U(w)} : niveau réussi !` }; }
+      else { E.advance(S); S.note = { k: 'ok', t: `${who} trouve ${E.U(w)}${s < 0 ? ' (mot bonus)' : ''} : +${w.length}.` + next() }; }
       break;
     }
     case 'letter': case 'guess': {
@@ -380,14 +420,14 @@ function handle(seat, type, d) {
     }
     case 'hint': {
       const pre = S.players.length > 1 ? who + ' demande un indice. ' : '';
-      if (m === 'roue') { const r = Wh.hint(S); if (r.err) return { err: r.err }; S.hint = { t: r.t }; S.hints++; S.note = { k: 'info', t: pre + r.msg }; }
+      if (m === 'roue') { const r = Wh.hint(S, SECRET); if (r.err) return { err: r.err }; S.hint = { s: r.s, t: r.t }; S.hints++; S.note = { k: 'info', t: pre + r.msg }; }
       else if (m === 'pendu') { const r = Hg.hint(S, SECRET); if (r.err) return { err: r.err }; S.hints++; if (r.done) { S.over = true; S.won = true; S.deadline = 0; } S.note = { k: 'info', t: pre + r.msg }; }
       else { const r = E.hint(S, E.setFor(S, dico)); if (r.err) return { err: r.err }; S.note = { k: 'info', t: pre + r.msg }; }
       break;
     }
     case 'pass': { E.advance(S); S.note = { k: 'info', t: `${who} passe la main à ${P().name}.` }; break; }
     case 'undo': if (!E.undo(S)) return { err: 'Rien à annuler.' }; break;
-    case 'giveup': S.over = true; S.won = false; S.deadline = 0; if (m === 'pendu') S.word = SECRET; S.note = { k: 'err', t: 'Niveau abandonné.' + (m === 'pendu' ? ` Le mot était ${E.U(SECRET)}.` : '') }; break;
+    case 'giveup': S.over = true; S.won = false; S.deadline = 0; if (m === 'pendu') S.word = SECRET; if (m === 'roue') S.answers = SECRET.slice(); S.note = { k: 'err', t: 'Niveau abandonné.' + (m === 'pendu' ? ` Le mot était ${E.U(SECRET)}.` : '') }; break;
     default: return { err: 'Action inconnue.' };
   }
   changed(true); return null;
@@ -775,7 +815,7 @@ async function guestMsg(d, from) {
       if (S.over) finish(); else { $('win').classList.add('hidden'); $('playZone').classList.remove('hidden'); }
       break;
     }
-    case 'err': if (typeof d.m === 'string') say(d.m.slice(0, 300), 'err'); break;
+    case 'err': if (typeof d.m === 'string') { say(d.m.slice(0, 300), 'err'); shake(); } break;
   }
 }
 function guestLeave(id) {
@@ -821,12 +861,20 @@ $('quit').onclick = () => {
 };
 window.addEventListener('beforeunload', e => { if (H || (G && G.st === 'ok')) { e.preventDefault(); e.returnValue = ''; } });
 
+// ---------- accueil : choix du jeu ----------
+function drawGames() {
+  for (const b of $('games').children) b.setAttribute('aria-pressed', b.dataset.mode === cfg.mode);
+  document.body.dataset.mode = cfg.mode;
+}
+$('games').onclick = e => { const b = e.target.closest('.game'); if (!b) return; cfg.mode = cfg.hMode = b.dataset.mode; saveCfg(); drawGames(); };
+drawGames();
+
 // ---------- navigation ----------
 $('goLocal').onclick = () => { drawLocalSetup(); show('local'); };
-$('goCreate').onclick = () => { drawCreate(); show('create'); refreshLan(); };
+$('goCreate').onclick = () => { cfg.hMode = cfg.mode; drawCreate(); show('create'); refreshLan(); };
 $('goJoin').onclick = () => openJoin('');
 $('go').onclick = () => { const a = $('cs').value.trim(), b = $('ce').value.trim(); startLocal(a, b); };
-document.addEventListener('click', e => { if (e.target.closest('[data-home]')) show('home'); });
+document.addEventListener('click', e => { if (!e.target.closest('[data-home]')) return; if (H || (G && G.net)) return toast('Quittez d\'abord la partie en ligne (bouton en bas).'); show('home'); drawGames(); });
 function openJoin(code) {
   if (H || G) return;
   $('joinForm').classList.remove('hidden'); $('joinWait').classList.add('hidden');

@@ -28,22 +28,41 @@ export function subwords(letters) {
   cache.set(key, out); return out;
 }
 
+// Choisit la roue et les mots à trouver (les « cases »). Les mots à trouver sont secrets : seul
+// l'hôte (ou le téléphone en local) les connaît ; les invités ne reçoivent que leurs longueurs.
 export function create(len, diff) {
   const want = (NEED[diff] || NEED.moyen)[len] || 3;
   const cands = D.shuffle(D.courants(len).slice());
   let best = null;
   for (const base of cands.slice(0, 80)) {
-    const words = subwords(base);
-    if (!best || words.length > best.words.length) best = { base, words };
-    if (words.length >= want + 1) { best = { base, words }; break; }
+    const words = subwords(base), common = words.filter(x => D.courants(x.length).includes(x));
+    const score = Math.min(common.length, want + 1) * 100 + words.length;
+    if (!best || score > best.score) best = { base, words, common, score };
+    if (common.length >= want) break;
   }
   if (!best) return null;
+  // le mot de la roue, puis des mots courants de longueurs variées, puis (si besoin) d'autres mots
+  const pool = D.shuffle(best.common.filter(x => x !== best.base));
+  const byLen = {}; for (const x of pool) (byLen[x.length] = byLen[x.length] || []).push(x);
+  const targets = [best.base];
+  while (targets.length < want) {
+    const lens = Object.keys(byLen).filter(k => byLen[k].length);
+    if (!lens.length) break;
+    for (const k of lens) if (targets.length < want && byLen[k].length) targets.push(byLen[k].pop());
+  }
+  for (const x of D.shuffle(best.words.slice())) if (targets.length < want && !targets.includes(x)) targets.push(x);
+  targets.sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
   return {
-    len, letters: D.shuffle([...best.base]),
-    need: Math.max(1, Math.min(want, best.words.length)), total: best.words.length,
-    found: [], hint: { t: '' }
+    secret: targets,
+    state: { len, letters: D.shuffle([...best.base]), slots: targets.map(x => x.length), total: best.words.length, found: [], hint: { s: -1, t: '' }, answers: [] }
   };
 }
+// Case libre où ce mot doit aller (-1 : mot bonus)
+export function slotOf(st, targets, w) {
+  const i = targets.indexOf(w);
+  return i >= 0 && !st.found.some(f => f.s === i) ? i : -1;
+}
+export const filled = st => st.found.filter(f => f.s >= 0).length;
 
 // Vérifie un mot proposé : {err} ou {ok}
 export function check(st, w) {
@@ -55,22 +74,22 @@ export function check(st, w) {
   return { ok: true };
 }
 
-// Indice : la première lettre (puis une lettre de plus à chaque indice) d'un mot pas encore trouvé
-export function hint(st) {
-  const left = subwords(st.letters.join('')).filter(w => !st.found.some(f => f.w === w));
-  if (!left.length) return { err: 'Tous les mots ont été trouvés !' };
-  const shown = st.hint.t.replace(/_/g, '');
-  let w = st.hint.t ? left.find(x => x.length === st.hint.t.length && x.startsWith(shown)) : null, n = shown.length + 1;
-  if (!w) { left.sort((a, b) => a.length - b.length); w = left[0]; n = 1; }
-  if (n >= w.length) return { msg: `Indice : le mot est ${w.toUpperCase()} !`, t: w };
+// Indice : dévoile une lettre de plus dans une case encore vide
+export function hint(st, targets) {
+  const free = targets.map((x, i) => i).filter(i => !st.found.some(f => f.s === i));
+  if (!free.length) return { err: 'Toutes les cases sont remplies !' };
+  const i = free.includes(st.hint.s) ? st.hint.s : free[0], w = targets[i];
+  const n = st.hint.s === i ? st.hint.t.replace(/_/g, '').length + 1 : 1;
   const t = w.slice(0, n) + '_'.repeat(w.length - n);
-  return { msg: `Indice : un mot de ${w.length} lettres commence par ${w.slice(0, n).toUpperCase()}…`, t };
+  return { s: i, t, msg: n >= w.length ? `Indice : le mot est ${w.toUpperCase()} !` : `Indice : un mot de ${w.length} lettres commence par ${w.slice(0, n).toUpperCase()}…` };
 }
 
 export function validState(s) {
   const W = (x, a, b) => typeof x === 'string' && new RegExp(`^[a-z]{${a},${b}}$`).test(x);
   return Array.isArray(s.letters) && s.letters.length >= 4 && s.letters.length <= 7 && s.letters.every(l => W(l, 1, 1)) &&
-    Number.isInteger(s.need) && Number.isInteger(s.total) && Array.isArray(s.found) && s.found.length <= 200 &&
-    s.found.every(f => f && W(f.w, 3, 7) && Number.isInteger(f.p) && f.p >= -1 && f.p < s.players.length) &&
-    s.hint && typeof s.hint.t === 'string' && /^[a-z_]{0,7}$/.test(s.hint.t);
+    Array.isArray(s.slots) && s.slots.length >= 1 && s.slots.length <= 16 && s.slots.every(n => Number.isInteger(n) && n >= 3 && n <= 7) &&
+    Number.isInteger(s.total) && Array.isArray(s.found) && s.found.length <= 200 &&
+    s.found.every(f => f && W(f.w, 3, 7) && Number.isInteger(f.p) && f.p >= -1 && f.p < s.players.length && Number.isInteger(f.s) && f.s >= -1 && f.s < s.slots.length) &&
+    Array.isArray(s.answers) && s.answers.length <= 16 && s.answers.every(x => W(x, 3, 7)) &&
+    s.hint && Number.isInteger(s.hint.s) && typeof s.hint.t === 'string' && /^[a-z_]{0,7}$/.test(s.hint.t);
 }

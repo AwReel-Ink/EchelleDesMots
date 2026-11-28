@@ -3,7 +3,7 @@
 Trois jeux de mots en PWA, à jouer seul, à plusieurs sur un même téléphone ou en ligne :
 
 - **L'échelle des mots** : passer du mot de départ au mot d'arrivée en changeant une seule lettre à chaque tour ;
-- **La roue des mots** : avec les lettres d'un mot placées en cercle, trouver un nombre donné de mots, puis passer au niveau suivant ;
+- **La roue des mots** : avec les lettres d'un mot placées en cercle, remplir les cases des mots à trouver (on voit la longueur de chacun) ; les autres mots valides comptent en bonus ;
 - **Le pendu** : deviner un mot lettre par lettre avant d'avoir trop d'erreurs.
 
 Pour chaque jeu, on coche les longueurs de mots voulues (4, 5, 6 et/ou 7 lettres) : chaque niveau en tire une au sort. On choisit aussi une difficulté, un minuteur par tour et, en option, un **tableau des scores**. Il vaut mieux le laisser décoché quand on joue avec des enfants.

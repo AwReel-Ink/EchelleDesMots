@@ -14,20 +14,27 @@
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Lexend:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <div class="sheet"><div class="band">
-<header class="top"><h1>L'échelle des mots</h1><span class="pill hidden" id="netPill"></span></header>
+<header class="top"><button type="button" class="brand" data-home aria-label="Accueil"><span class="bt">M</span><span class="bt">O</span><span class="bt">T</span><span class="bt">S</span></button><h1>L'échelle des mots</h1><span class="pill hidden" id="netPill"></span></header>
 
 <!-- ACCUEIL -->
 <section id="home">
- <p class="sub">Trois jeux de mots à jouer seul, en se passant le téléphone ou en ligne : l'échelle des mots, la roue des mots et le pendu.</p>
+ <p class="sub">Trois jeux de mots à jouer seul, en famille sur le même téléphone, ou en ligne chacun sur le sien.</p>
+ <h2 class="pick"><span>1</span> Choisis ton jeu</h2>
+ <div class="games" id="games">
+  <button type="button" class="game" data-mode="echelle"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M20 8v50M44 8v50M20 20h24M20 33h24M20 46h24"/><rect x="25" y="2" width="14" height="12" rx="3" class="f"/><rect x="25" y="52" width="14" height="10" rx="3" class="f"/></svg><b>L'échelle</b><span>Change une lettre à la fois pour atteindre le mot visé.</span></button>
+  <button type="button" class="game" data-mode="roue"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="33" r="25"/><polyline points="32,15 49,28 42,49" class="l"/><circle cx="32" cy="15" r="7" class="f"/><circle cx="49" cy="28" r="7" class="f"/><circle cx="42" cy="49" r="7" class="f"/><circle cx="22" cy="49" r="7" class="o"/><circle cx="15" cy="28" r="7" class="o"/></svg><b>La roue</b><span>Forme des mots avec les lettres de la roue.</span></button>
+  <button type="button" class="game" data-mode="pendu"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M8 58h30M16 58V6h30v9M16 18 28 6"/><circle cx="46" cy="21" r="6"/><path d="M46 27v15M46 31l-7 7M46 31l7 7M46 42l-6 10M46 42l6 10"/></svg><b>Le pendu</b><span>Devine le mot caché, lettre par lettre.</span></button>
+ </div>
+ <h2 class="pick"><span>2</span> Comment veux-tu jouer ?</h2>
  <div class="menu">
-  <button class="choice" id="goLocal"><i>📱</i><b>Jouer sur ce téléphone</b><span>Seul, ou en se passant le téléphone.</span></button>
-  <button class="choice" id="goCreate"><i>✉️</i><b>Créer une partie en ligne</b><span>Envoyez un code à votre famille, chacun joue sur son téléphone.</span></button>
-  <button class="choice" id="goJoin"><i>🔑</i><b>Rejoindre une partie</b><span>Vous avez reçu un code ou un lien.</span></button>
+  <button class="choice primary" id="goLocal"><b>Sur ce téléphone</b><span>Seul, ou en se passant le téléphone.</span></button>
+  <button class="choice" id="goCreate"><b>Créer une partie en ligne</b><span>Envoie un code à ta famille : chacun joue sur son téléphone.</span></button>
+  <button class="choice" id="goJoin"><b>Rejoindre une partie</b><span>Tu as reçu un code ou un lien.</span></button>
  </div>
  <div class="card" style="margin-top:20px">
   <h2>Installer l'application</h2>
@@ -180,8 +187,13 @@
 <section id="game" class="grid hidden">
  <div class="card stage" id="stage">
   <div class="banner hidden" id="netBanner" style="width:100%"></div>
-  <p class="turnTop" id="turnTop"></p>
-  <p class="lvl" id="lvlInfo"></p>
+  <div class="hud">
+   <span class="badge" id="hudMode"></span>
+   <span class="badge lvl" id="hudLevel"></span>
+   <span class="badge len" id="hudLen"></span>
+  </div>
+  <div class="turnbar" id="turnBar"><span class="avatar" id="turnAv"></span><span class="turnTxt" id="turnTop"></span></div>
+  <div class="timer hidden" id="timer"><i></i></div>
   <div id="ladderBox" class="modebox">
    <p class="lbl">Mot à atteindre</p>
    <div class="tiles goal" id="goal"></div>
@@ -190,12 +202,14 @@
    <p class="lbl" id="curLbl" style="margin:12px 0 0"></p>
   </div>
   <div id="wheelBox" class="modebox hidden">
-   <div class="wprog" id="wProg"></div>
+   <p class="goalline" id="wProg"></p>
+   <div class="slots" id="wSlots"></div>
    <div class="tiles wword" id="wWord" aria-live="polite"></div>
    <div class="wheel" id="wheel"></div>
    <div class="wfound" id="wFound"></div>
   </div>
   <div id="hangBox" class="modebox hidden">
+   <div class="lives" id="hLives" aria-live="polite"></div>
    <svg id="hang" class="hang" viewBox="0 0 120 110" aria-hidden="true"></svg>
    <div class="tiles" id="hMask"></div>
    <p class="lbl" id="hInfo"></p>
@@ -212,7 +226,6 @@
   <div class="card" id="panel">
    <div class="turn" id="turn"></div>
    <div class="team" id="team"></div>
-   <div class="timer hidden" id="timer"><i></i></div>
    <div id="approve"></div>
    <div class="stats">
     <div class="stat"><b id="sMoves">0</b><span id="sMovesL">coups joués</span></div>
