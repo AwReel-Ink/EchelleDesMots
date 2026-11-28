@@ -30,6 +30,17 @@ Il n'y a aucun serveur à vous : le site est statique (GitHub Pages) et les tél
 
 Pendant la partie, seul le joueur dont c'est le tour peut jouer. Le minuteur (30, 60 ou 90 s) fait passer la main si quelqu'un tarde. Si un mot absent du dictionnaire est proposé, l'hôte décide de l'accepter ou non. Un joueur qui perd la connexion revient avec le même lien, après une nouvelle vérification des émojis.
 
+## Lien direct et relais de secours
+
+Le jeu essaie d'abord de relier les téléphones **directement** (WebRTC). Si ce lien échoue ou tarde plus de 8 secondes, il bascule tout seul sur le **relais de secours** : trois relais publics MQTT (EMQX, HiveMQ, Mosquitto), utilisés en même temps pour qu'une panne de l'un ne bloque rien. C'est le cas, par exemple, de deux téléphones Android sous Chrome ou Brave sur le même Wi-Fi.
+
+- Le sujet MQTT et la clé de chiffrement sont dérivés du code. Les relais ne voient que des paquets chiffrés (AES-GCM) sur un sujet illisible.
+- Chaque paire de téléphones convient en plus d'une clé secrète à elle (échange ECDH P-256). Même quelqu'un qui connaîtrait le code ne pourrait pas lire les coups.
+- Les 3 émojis sont alors calculés à partir de ces clés ECDH. Si quelqu'un s'intercale, ils diffèrent.
+- Les paquets reçus en double sont ignorés, et les paquets anciens (plus de 5 minutes) ou rejoués sont refusés.
+
+Dans la salle, un joueur relié par le relais est marqué « par le relais », et le diagnostic indique « Connecté par le relais de secours ».
+
 ## Dépannage : « je ne vois pas l'autre joueur dans la salle »
 
 **Deux téléphones Android dans la même maison (Chrome, Brave…)** : Chrome exige maintenant l'autorisation « Réseau local » pour qu'un site se connecte aux appareils de la maison. Sans elle, deux Android sous Chrome ou Brave ne se connectent pas entre eux, alors qu'ils y arrivent avec un PC, un iPad ou Firefox. Le jeu affiche un encadré orange **« Autorisez l'accès au réseau local »** : touchez « Autoriser » sur **les deux téléphones**. Si l'autorisation a été refusée, réactivez-la dans les paramètres du site (icône à gauche de l'adresse, ou Paramètres → Paramètres des sites → Réseau local).
@@ -65,7 +76,7 @@ Le relais ne sert qu'aux téléphones qui ne peuvent pas se connecter directemen
 | Injection de code dans la page | Une politique de sécurité (CSP) n'autorise que les scripts du site et la bibliothèque réseau. |
 | Le lien reste dans l'historique | Le code est retiré de la barre d'adresse dès sa lecture. La partie après le `#` n'est jamais envoyée à GitHub. |
 
-Limites honnêtes : sur certains réseaux (quelques box 4G ou réseaux d'entreprise), la connexion directe entre téléphones est impossible sans serveur relais (TURN). Voir « Ajouter un relais TURN » plus haut. Le seul vrai point faible reste le message WhatsApp lui-même, qui est chiffré de bout en bout.
+Limites honnêtes : sur certains réseaux (quelques box 4G ou réseaux d'entreprise), la connexion directe entre téléphones est impossible sans serveur relais (TURN). Le relais de secours MQTT règle la plupart des cas ; un relais TURN reste possible en option (voir plus haut). Le seul vrai point faible reste le message WhatsApp lui-même, qui est chiffré de bout en bout.
 
 ## Structure
 
@@ -73,7 +84,8 @@ Limites honnêtes : sur certains réseaux (quelques box 4G ou réseaux d'entrepr
 - `css/style.css` : le style
 - `js/app.js` : l'interface, le mode local, l'hôte et l'invité
 - `js/game.js` : les règles, partagées par tous les modes
-- `js/net.js` : le code de partie, la salle chiffrée, les émojis et la reconnexion
+- `js/net.js` : le code de partie, la salle (lien direct + relais de secours), les émojis et la reconnexion
+- `js/relay.js` : le relais de secours (client MQTT minimal et canal chiffré)
 - `js/config.js` : le relais TURN (facultatif)
 - `js/words.js` : le dictionnaire (mots de 4 et 5 lettres, sans accents)
 - `sw.js` et `manifest.webmanifest` : l'installation et le jeu hors ligne

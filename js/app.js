@@ -11,7 +11,7 @@ const store = {
 };
 // Prénoms : pas de caractères de contrôle ni d'inversion de sens d'écriture, 20 caractères max
 const cleanName = s => String(s || '').replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, '').trim().slice(0, 20);
-const APP_VERSION = '6';
+const APP_VERSION = '7';
 const COLORS = ['var(--p0)', 'var(--p1)', 'var(--p2)', 'var(--p3)'];
 const KB = ['azertyuiop', 'qsdfghjklm', 'wxcvbn'];
 const SCREENS = ['home', 'local', 'create', 'hostLobby', 'join', 'info', 'game'];
@@ -323,6 +323,7 @@ function onNetError(d) {
 N.rtcDiag.onFail = () => {
   const net = (H && H.net) || (G && G.net);
   // Un nouvel essai automatique (au plus une fois par minute), seulement si personne n'est connecté
+  if (net && net.relayReady()) { toast('Lien direct bloqué : passage par le relais de secours…'); return; }
   if (net && net.peerCount() === 0 && (!net.retried || Date.now() - net.retried > 60000)) {
     net.retried = Date.now(); toast('Connexion difficile : nouvel essai…'); setTimeout(() => net.refresh(), 1000); return;
   }
@@ -330,9 +331,11 @@ N.rtcDiag.onFail = () => {
 };
 function diagText(net) {
   const r = net.relays(), n = net.peerCount();
-  const parts = [r ? `${r.open}/${r.total} relais joignables` : 'relais : état inconnu', `${n} téléphone${n > 1 ? 's' : ''} connecté${n > 1 ? 's' : ''}`];
+  const m = net.mqtt(), rt = net.routes(), nr = rt.filter(x => x === 'relais').length;
+  const parts = [r ? `${r.open}/${r.total} relais joignables` : 'relais : état inconnu', `${n} téléphone${n > 1 ? 's' : ''} connecté${n > 1 ? 's' : ''}${nr ? ` (dont ${nr} par le relais de secours)` : ''}`];
+  if (m) parts.push(`secours ${m.open}/${m.total}`);
   if (net.turn) parts.push('relais TURN activé');
-  return { t: 'Réseau : ' + parts.join(' · '), bad: !!(r && r.total && r.open === 0) };
+  return { t: 'Réseau : ' + parts.join(' · '), bad: !!(r && r.total && r.open === 0) && !(m && m.open) };
 }
 setInterval(() => {
   const net = (H && H.net) || (G && G.net);
@@ -392,7 +395,7 @@ function hostLeave(id) {
     r.st = 'gone'; const i = S.players.findIndex(p => p.id === id);
     if (i >= 0 && S.players[i].on) {
       S.players[i].on = false; if (S.turn === i && !S.over) E.advance(S);
-      S.note = { k: 'err', t: `${S.players[i].name} a perdu la connexion. Il peut revenir avec le même lien.` }; changed();
+      S.note = { k: 'err', t: `${S.players[i].name} a perdu la connexion : retour possible avec le même lien.` }; changed();
     }
   } else if (r.st === 'ok') { H.seats = H.seats.filter(s => s.id !== id); H.peers.delete(id); lobbyBroadcast(); }
   else H.peers.delete(id);
@@ -474,7 +477,7 @@ function renderLobby(status) {
   for (const li of $('hSteps').children) li.className = st[li.dataset.s] || '';
   $('invites').innerHTML = H.started ? '' : invitesHTML();
   $('seatTitle').textContent = `Joueurs (${n}/${H.max})`;
-  $('seats').innerHTML = Array.from({ length: H.max }, (_, i) => H.seats[i] ? `<div class="seat full" style="--pc:${COLORS[i]}"><span class="dot"></span>${esc(H.seats[i].name)}${i === 0 ? ' (vous, hôte)' : ''}</div>` : '<div class="seat">Place libre</div>').join('');
+  $('seats').innerHTML = Array.from({ length: H.max }, (_, i) => H.seats[i] ? `<div class="seat full" style="--pc:${COLORS[i]}"><span class="dot"></span>${esc(H.seats[i].name)}${i === 0 ? ' (vous, hôte)' : H.net && H.net.via(H.seats[i].id) === 'relais' ? ' · par le relais' : ''}</div>` : '<div class="seat">Place libre</div>').join('');
   $('lobbyNote').textContent = status || (H.lastErr && n < 2 && !pending ? H.lastErr : null) || (!H.net ? '' : full ? 'Partie complète : les nouvelles demandes sont refusées automatiquement.' : `${H.max - n} place${H.max - n > 1 ? 's' : ''} libre${H.max - n > 1 ? 's' : ''}. Vous pouvez aussi lancer sans attendre.`);
   $('startOnline').disabled = !H.net || n < 2;
   $('copyInvite').disabled = $('copyCode').disabled = !H.net;
@@ -598,7 +601,7 @@ function renderJoin(note) {
     if (G.emo === undefined) help = 'Préparation des émojis de vérification…';
     else if (G.emo) { emo = emoHTML(G.emo); help = `Dites ces 3 émojis à ${G.hostName} : il doit voir exactement les mêmes pour vous accepter.`; }
     else help = `Vérification par émojis impossible sur ce réseau. ${G.hostName} peut quand même vous accepter.`;
-  } else { status = 'C\'est bon, vous êtes dans la partie !'; help = `En attente que ${G.hostName} lance la partie.`; }
+  } else { status = 'C\'est bon, vous êtes dans la partie !'; help = `En attente que ${G.hostName} lance la partie.` + (G.net && G.net.via(G.hostId) === 'relais' ? ' (connexion par le relais de secours)' : ''); }
   $('joinStatus').textContent = status; $('myEmo').innerHTML = emo; $('joinHelp').textContent = note || help;
   $('gSeats').innerHTML = G.st === 'ok' && G.max ? Array.from({ length: G.max }, (_, i) => G.seats[i] ? `<div class="seat full" style="--pc:${COLORS[i]}"><span class="dot"></span>${esc(G.seats[i])}${G.seats[i] === G.name && i > 0 ? ' (vous)' : ''}</div>` : '<div class="seat">Place libre</div>').join('') : '';
   // reconnexion pendant une partie : les émojis s'affichent au-dessus du jeu
@@ -650,7 +653,9 @@ let deferredPrompt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; $('installBtn').classList.remove('hidden'); });
 $('installBtn').onclick = async () => { if (!deferredPrompt) return; deferredPrompt.prompt(); try { await deferredPrompt.userChoice; } catch (e) {} deferredPrompt = null; $('installBtn').classList.add('hidden'); };
 if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) $('installHelp').textContent = 'L\'application est installée sur ce téléphone.';
+const hadSW = 'serviceWorker' in navigator && !!navigator.serviceWorker.controller;   // première installation : pas de rechargement
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('controllerchange', () => {
+  if (!hadSW) return;
   // nouvelle version installée : on recharge tout de suite si aucune partie n'est en cours
   if (!H && !G && !S && !sessionStorage.getItem('echelle-reloaded')) { try { sessionStorage.setItem('echelle-reloaded', '1'); } catch (e) {} location.reload(); }
 });

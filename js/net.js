@@ -1,4 +1,5 @@
 import { TURN } from './config.js';
+import { Relay } from './relay.js';
 // Couche réseau : code de partie, salle chiffrée (Trystero / Nostr), émojis de vérification.
 // Les relais publics ne servent qu'à se trouver ; ils ne voient que des données chiffrées.
 // Ensuite tout passe en direct entre téléphones (WebRTC, toujours chiffré).
@@ -9,7 +10,7 @@ const CDN_LIB = `https://cdn.jsdelivr.net/npm/trystero@${TRYSTERO_VERSION}/+esm`
 const APP_ID = 'echelle-des-mots-pwa-v1';
 
 // Version du protocole : deux téléphones doivent avoir la même pour jouer ensemble
-export const PROTO = 3;
+export const PROTO = 4;
 
 // Alphabet sans caractères qui se confondent quand on recopie à la main :
 // pas de 0/O, 1/I/L, 2/Z (on garde Z), 5/S (on garde S), 6/G (G), 8/B (B), V/U (U).
@@ -121,40 +122,92 @@ export async function openRoom(code) {
   const roomId = hex(await sha256('echelle|salle|' + code)).slice(0, 40);
   const password = hex(await sha256('echelle|secret|' + code));
   const h = { msg() {}, join() {}, leave() {}, err() {} };
-  let room = null, send = () => {}, gen = 0;
+  const selfId = T.selfId;
+
+  // --- chemin 2 : relais MQTT chiffré (si le lien direct échoue) ---
+  let relay = null;
+  try { relay = await Relay.open(code, selfId, window.__MQTT_BROKERS__); } catch (e) { relay = null; }
+  const GRACE = window.__RELAY_GRACE__ || 8000;   // délai laissé au lien direct avant de passer par le relais
+
+  // Chemin retenu pour chaque téléphone : 'direct' ou 'relais'. L'hôte choisit, l'invité suit.
+  const route = new Map(), directPeers = new Set(), failed = new Set(), waiting = new Map();
+  function choose(id, via) {
+    if (route.has(id)) return;
+    clearTimeout(waiting.get(id)); waiting.delete(id);
+    route.set(id, via); h.join(id);
+  }
+  function lost(id, via) {
+    if (route.get(id) !== via) return;
+    route.delete(id); h.leave(id);
+    // toujours joignable par le relais ? on le propose de nouveau (nouvelle vérification des émojis)
+    if (via === 'direct' && relay && relay.has(id)) setTimeout(() => choose(id, 'relais'), 500);
+  }
+  if (relay) {
+    relay.on('presence', id => {
+      if (route.has(id)) return;
+      if (failed.has(id)) return choose(id, 'relais');
+      clearTimeout(waiting.get(id));
+      waiting.set(id, setTimeout(() => { if (relay.has(id)) choose(id, 'relais'); }, GRACE));
+    });
+    relay.on('gone', id => { clearTimeout(waiting.get(id)); waiting.delete(id); lost(id, 'relais'); });
+    relay.on('msg', (d, from) => { route.set(from, 'relais'); h.msg(d, from); });
+  }
+
+  // --- chemin 1 : lien direct (WebRTC via Trystero) ---
+  let room = null, dsend = () => {}, gen = 0;
   // 30 s pour établir la connexion directe (10 s par défaut) : sur un réseau avec beaucoup
   // d'adresses (IPv4 + IPv6, Wi-Fi + 4G), les vérifications prennent du temps.
   const config = { appId: APP_ID, password, relayConfig: { redundancy: 6 }, handshakeTimeoutMs: 30000 };
   if (TURN.length) config.turnConfig = TURN;
   if (PCclass) config.rtcPolyfill = PCclass;
+  const onDirectError = d => {
+    const id = d && d.peerId;
+    if (id) { failed.add(id); if (relay && relay.has(id)) return choose(id, 'relais'); }
+    if (!relay || !relay.ready()) h.err(d);               // pas de relais disponible : on prévient
+  };
   function connect() {
     const g = ++gen, live = fn => (...a) => { if (g === gen) fn(...a); };
-    config.onJoinError = live(d => h.err(d));
+    config.onJoinError = live(onDirectError);
     room = T.joinRoom(config, roomId);
     const a = room.makeAction('m');
-    if (Array.isArray(a)) { send = (d, to) => a[0](d, to ? [to] : null); a[1](live((d, pid) => h.msg(d, pid))); }
-    else { send = (d, to) => a.send(d, to ? { target: to } : undefined); a.onMessage = live((d, meta) => h.msg(d, typeof meta === 'string' ? meta : meta && meta.peerId)); }
-    hook(room, 'onPeerJoin', live(id => h.join(id)));
-    hook(room, 'onPeerLeave', live(id => h.leave(id)));
-    hook(room, 'onJoinError', live(d => h.err(d)));
+    const onMsg = (d, from) => { route.set(from, 'direct'); h.msg(d, from); };
+    if (Array.isArray(a)) { dsend = (d, to) => a[0](d, to ? [to] : null); a[1](live((d, pid) => onMsg(d, pid))); }
+    else { dsend = (d, to) => a.send(d, to ? { target: to } : undefined); a.onMessage = live((d, meta) => onMsg(d, typeof meta === 'string' ? meta : meta && meta.peerId)); }
+    hook(room, 'onPeerJoin', live(id => { directPeers.add(id); failed.delete(id); choose(id, 'direct'); }));
+    hook(room, 'onPeerLeave', live(id => { directPeers.delete(id); lost(id, 'direct'); }));
+    hook(room, 'onJoinError', live(onDirectError));
   }
   connect();
+  const pc = id => { try { const p = room.getPeers(); return p instanceof Map ? p.get(id) : p && p[id]; } catch (e) { return null; } };
+
   return {
-    selfId: T.selfId,
-    send(d, to) { try { send(d, to); } catch (e) {} },
+    selfId,
+    send(d, to) {
+      const via = route.get(to) || (directPeers.has(to) ? 'direct' : relay && relay.has(to) ? 'relais' : 'direct');
+      try { if (via === 'relais') relay.send(to, d); else dsend(d, to); } catch (e) {}
+    },
     onMessage(fn) { h.msg = fn; }, onJoin(fn) { h.join = fn; }, onLeave(fn) { h.leave = fn; }, onError(fn) { h.err = fn; },
-    pc(id) { const p = room.getPeers(); return p instanceof Map ? p.get(id) : p && p[id]; },
-    peerCount() { try { const p = room.getPeers(); return p instanceof Map ? p.size : Object.keys(p || {}).length; } catch (e) { return 0; } },
-    // État des relais publics (null si la bibliothèque ne le fournit pas)
+    via: id => route.get(id) || '',
+    // Matière des émojis de vérification : empreintes DTLS en direct, clés ECDH en relais
+    sasMaterial(id) {
+      if (route.get(id) === 'relais') return relay && relay.sas(id);
+      const p = pc(id), l = fp(p && p.localDescription && p.localDescription.sdp), r = fp(p && p.remoteDescription && p.remoteDescription.sdp);
+      return l && r ? 'direct|' + [l, r].sort().join('|') : null;
+    },
+    peerCount() { return route.size; },
+    // État des relais publics de rencontre (null si la bibliothèque ne le fournit pas)
     relays() {
       try { const s = T.getRelaySockets && T.getRelaySockets(); if (!s) return null; const v = Object.values(s); return { open: v.filter(w => w && w.readyState === 1).length, total: v.length }; }
       catch (e) { return null; }
     },
+    mqtt: () => relay ? relay.status() : null,
+    relayReady: () => !!(relay && relay.ready()),
+    routes: () => [...route.values()],
     wake() { try { T.resumeRelayReconnection && T.resumeRelayReconnection(); } catch (e) {} },
-    // Repart de zéro dans la même salle (après une mise en veille, par exemple), sans signaler de départ
+    // Repart de zéro sur le lien direct (après une mise en veille, par exemple), sans signaler de départ
     refresh() { const old = room; gen++; try { old.leave(); } catch (e) {} connect(); },
     turn: TURN.length > 0,
-    leave() { gen++; try { room.leave(); } catch (e) {} }
+    leave() { gen++; try { room.leave(); } catch (e) {} if (relay) relay.close(); }
   };
 }
 
@@ -163,10 +216,9 @@ export async function openRoom(code) {
 const fp = sdp => { const m = /a=fingerprint:\S+ ([0-9A-Fa-f:]+)/.exec(sdp || ''); return m && m[1].toUpperCase(); };
 export async function safetyEmojis(net, peerId) {
   for (let t = 0; t < 25; t++) {
-    const pc = net.pc(peerId);
-    const l = fp(pc && pc.localDescription && pc.localDescription.sdp), r = fp(pc && pc.remoteDescription && pc.remoteDescription.sdp);
-    if (l && r) {
-      const h = await sha256('echelle|verif|' + [l, r].sort().join('|'));
+    const mat = net.sasMaterial(peerId);
+    if (mat) {
+      const h = await sha256('echelle|verif|' + mat);
       return [h[0] & 63, h[1] & 63, h[2] & 63].map(i => EMOJIS[i]);
     }
     await new Promise(res => setTimeout(res, 200));
@@ -182,6 +234,7 @@ export function rtcReport(net) {
   const r = net && net.relays(), fmt = o => Object.entries(o).map(([k, v]) => `${k} ${v}`).join(', ') || 'aucun';
   const lines = [`${browser} / ${os} · en ligne depuis ${Math.round((now - rtcDiag.joinedAt) / 1000)} s`,
     `Relais : ${r ? r.open + '/' + r.total : 'inconnu'} · TURN : ${net && net.turn ? 'oui' : 'non'} · téléphones connectés : ${net ? net.peerCount() : 0}`,
+    `Relais de secours (MQTT) : ${net && net.mqtt() ? net.mqtt().open + '/' + net.mqtt().total : 'indisponible'} · chemins : ${net && net.routes().length ? net.routes().join(', ') : 'aucun'}`,
     `Accès au réseau local : ${rtcDiag.lan || 'inconnu'}`,
     `Tentatives de connexion directe : ${rtcDiag.pcs.length}`];
   rtcDiag.pcs.forEach((p, i) => lines.push(`#${i + 1} il y a ${Math.round((now - p.t) / 1000)} s · état ${p.conn}/${p.ice} · ici : ${fmt(p.local)} · en face : ${fmt(p.remote)}` + (p.log && p.log.length ? `\n   déroulé : ${p.log.map(x => `${x.s} ${x.t.toFixed(1)} s`).join(' → ')}` : '')));
@@ -189,8 +242,9 @@ export function rtcReport(net) {
   let verdict;
   const ok = rtcDiag.pcs.some(p => p.conn === 'connected' || p.ice === 'connected' || p.ice === 'completed');
   const bad = rtcDiag.pcs.some(p => p.failed) || rtcDiag.pcs.some(p => now - p.t > 15000 && (p.ice === 'checking' || p.ice === 'new'));
-  if (ok) verdict = 'Connexion directe réussie.';
-  else if (bad) verdict = 'Les téléphones se trouvent, mais la connexion directe échoue : il faut un relais TURN (ou changer de réseau).';
+  if (net && net.routes().includes('relais')) verdict = 'Connecté par le relais de secours (le lien direct est bloqué sur ce réseau) : tout fonctionne, en chiffré.';
+  else if (ok) verdict = 'Connexion directe réussie.';
+  else if (bad) verdict = net && net.relayReady() ? 'Lien direct impossible : passage par le relais de secours…' : 'Les téléphones se trouvent, mais la connexion directe échoue et le relais de secours est injoignable.';
   else if (!rtcDiag.pcs.length && now - rtcDiag.joinedAt > 20000) verdict = 'Aucune tentative de connexion : les téléphones ne se sont pas trouvés par les relais (code ou versions différents, ou l\'autre téléphone n\'est pas dans la salle).';
   else verdict = 'En cours…';
   lines.push('Conclusion : ' + verdict);
