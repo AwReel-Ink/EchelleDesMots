@@ -23,7 +23,7 @@
 
 <!-- ACCUEIL -->
 <section id="home">
- <p class="sub">Un jeu coopératif : ensemble, passez du mot de départ au mot visé en changeant une seule lettre à chaque tour. Chaque étape doit être un vrai mot.</p>
+ <p class="sub">Trois jeux de mots à jouer seul, en se passant le téléphone ou en ligne : l'échelle des mots, la roue des mots et le pendu.</p>
  <div class="menu">
   <button class="choice" id="goLocal"><i>📱</i><b>Jouer sur ce téléphone</b><span>Seul, ou en se passant le téléphone.</span></button>
   <button class="choice" id="goCreate"><i>✉️</i><b>Créer une partie en ligne</b><span>Envoyez un code à votre famille, chacun joue sur son téléphone.</span></button>
@@ -45,28 +45,21 @@
   <label class="f">Joueurs</label>
   <div class="seg" id="nbP"></div>
   <div class="names" id="names"></div>
-  <div class="opts">
-   <div><label class="f">Longueur des mots</label><div class="seg" id="lenSeg"></div></div>
-   <div><label class="f">Difficulté</label><div class="seg" id="diffSeg"></div></div>
-  </div>
+  <div id="optsL"></div>
   <label class="f">Temps par tour</label><div class="seg" id="timeSeg"></div>
   <label class="check"><input type="checkbox" id="shuffleL"> Tirer au sort l'ordre de jeu</label>
-  <label class="check"><input type="checkbox" id="showCountSetup"> Afficher le nombre de coups restants</label>
-  <label class="f" for="cs">Mots imposés (facultatif)</label>
-  <div class="row" style="margin-top:0;flex-wrap:nowrap"><input id="cs" placeholder="Départ, ex. ROND" autocomplete="off"><input id="ce" placeholder="Arrivée, ex. PILE" autocomplete="off"></div>
+  <label class="check"><input type="checkbox" id="scoresL"> Afficher le tableau des scores</label>
+  <div id="ladderOnlyL">
+   <label class="check"><input type="checkbox" id="showCountSetup"> Afficher le nombre de coups restants</label>
+   <label class="f" for="cs">Mots imposés (facultatif, une seule échelle)</label>
+   <div class="row" style="margin-top:0;flex-wrap:nowrap"><input id="cs" placeholder="Départ, ex. ROND" autocomplete="off"><input id="ce" placeholder="Arrivée, ex. PILE" autocomplete="off"></div>
+  </div>
   <p class="msg err" id="setupMsg" style="min-height:1.5em"></p>
   <div class="row"><button id="go">Lancer la partie</button><button class="ghost" data-home>Retour</button></div>
  </div>
  <div class="card">
   <h2>Comment on joue</h2>
-  <ol class="rules">
-   <li>On joue chacun son tour, mais on gagne ou on perd ensemble : discutez !</li>
-   <li>Touchez la lettre à changer dans le dernier mot, puis la nouvelle lettre au clavier. Une seule lettre par tour.</li>
-   <li>Le mot obtenu doit exister et ne pas avoir déjà été joué.</li>
-   <li>Les lettres déjà à la bonne place passent au vert.</li>
-   <li>L'indice dit d'abord quelle lettre changer, puis par quelle lettre la remplacer.</li>
-   <li>3 étoiles pour un chemin parfait sans indice ; chaque coup en trop ou indice coûte une étoile (minimum 1).</li>
-  </ol>
+  <div id="rulesL"></div>
  </div>
 </section>
 
@@ -78,13 +71,11 @@
   <input id="hostName" maxlength="20" autocomplete="nickname" placeholder="Ex. Camille">
   <label class="f">Nombre de joueurs (vous compris)</label>
   <div class="seg" id="maxSeg"></div>
-  <div class="opts">
-   <div><label class="f">Longueur des mots</label><div class="seg" id="lenSegH"></div></div>
-   <div><label class="f">Difficulté</label><div class="seg" id="diffSegH"></div></div>
-  </div>
+  <div id="optsH"></div>
   <label class="f">Temps par tour</label><div class="seg" id="timeSegH"></div>
   <p class="small" style="margin:4px 0 0">Le minuteur fait passer la main si quelqu'un tarde : tout le monde joue.</p>
   <label class="check"><input type="checkbox" id="shuffleH" checked> Tirer au sort l'ordre de jeu</label>
+  <label class="check"><input type="checkbox" id="scoresH"> Afficher le tableau des scores</label>
   <p class="msg err" id="createMsg" style="min-height:1.5em"></p>
   <div class="row"><button id="doCreate">Ouvrir la salle</button><button class="ghost" data-home>Retour</button></div>
  </div>
@@ -190,14 +181,28 @@
  <div class="card stage" id="stage">
   <div class="banner hidden" id="netBanner" style="width:100%"></div>
   <p class="turnTop" id="turnTop"></p>
-  <p class="lbl">Mot à atteindre</p>
-  <div class="tiles goal" id="goal"></div>
-  <div class="ladder" id="ladder"></div>
-  <div class="tiles cur" id="cur" role="group" aria-label="Dernier mot"></div>
-  <p class="lbl" id="curLbl" style="margin:12px 0 0"></p>
+  <p class="lvl" id="lvlInfo"></p>
+  <div id="ladderBox" class="modebox">
+   <p class="lbl">Mot à atteindre</p>
+   <div class="tiles goal" id="goal"></div>
+   <div class="ladder" id="ladder"></div>
+   <div class="tiles cur" id="cur" role="group" aria-label="Dernier mot"></div>
+   <p class="lbl" id="curLbl" style="margin:12px 0 0"></p>
+  </div>
+  <div id="wheelBox" class="modebox hidden">
+   <div class="wprog" id="wProg"></div>
+   <div class="tiles wword" id="wWord" aria-live="polite"></div>
+   <div class="wheel" id="wheel"></div>
+   <div class="wfound" id="wFound"></div>
+  </div>
+  <div id="hangBox" class="modebox hidden">
+   <svg id="hang" class="hang" viewBox="0 0 120 110" aria-hidden="true"></svg>
+   <div class="tiles" id="hMask"></div>
+   <p class="lbl" id="hInfo"></p>
+  </div>
   <div id="playZone" style="width:100%;display:flex;flex-direction:column;align-items:center">
    <div class="msg" id="msg" aria-live="polite"></div>
-   <div class="acts"><button id="ok">Valider</button><button class="ghost" id="clear">Effacer</button></div>
+   <div class="acts"><button id="ok">Valider</button><button class="ghost" id="clear">Effacer</button><button class="ghost hidden" id="shuffleW">Mélanger</button></div>
    <div class="kb" id="kb"></div>
   </div>
   <div class="win hidden" id="win"></div>
@@ -210,11 +215,11 @@
    <div class="timer hidden" id="timer"><i></i></div>
    <div id="approve"></div>
    <div class="stats">
-    <div class="stat"><b id="sMoves">0</b><span>coups joués</span></div>
+    <div class="stat"><b id="sMoves">0</b><span id="sMovesL">coups joués</span></div>
     <div class="stat"><b id="sHints">0</b><span>indices</span></div>
-    <div class="stat"><b id="sOpt">0</b><span>minimum</span></div>
+    <div class="stat"><b id="sOpt">0</b><span id="sOptL">minimum</span></div>
    </div>
-   <label class="check"><input type="checkbox" id="showCount"> Afficher les coups restants</label>
+   <label class="check" id="showCountRow"><input type="checkbox" id="showCount"> Afficher les coups restants</label>
    <div class="row">
     <button class="ghost" id="hint">Indice</button>
     <button class="ghost" id="undo">Annuler le coup</button>
@@ -223,10 +228,11 @@
    </div>
    <p class="small diag hidden" id="diagGame"></p>
   <details class="tech hidden"><summary>Détails techniques</summary><pre class="techOut"></pre><button type="button" class="ghost" data-copydiag>Copier le diagnostic</button></details>
-   <details style="margin-top:10px"><summary>Écrire le mot en entier</summary>
+   <details style="margin-top:10px"><summary id="typeSum">Écrire le mot en entier</summary>
     <form class="type" id="typeForm" autocomplete="off"><input id="word" aria-label="Mot suivant" placeholder="Mot suivant"><button>OK</button></form>
    </details>
   </div>
+  <div class="card hidden" id="scoreCard"><h2>Scores</h2><div id="scores"></div></div>
   <div class="card"><button class="ghost" id="quit" style="width:100%">Quitter la partie</button></div>
  </div>
 </section>

@@ -1,6 +1,19 @@
 # L'échelle des mots
 
-Jeu de mots coopératif en PWA : passez du mot de départ au mot d'arrivée en changeant une seule lettre à chaque tour.
+Trois jeux de mots en PWA, à jouer seul, à plusieurs sur un même téléphone ou en ligne :
+
+- **L'échelle des mots** : passer du mot de départ au mot d'arrivée en changeant une seule lettre à chaque tour ;
+- **La roue des mots** : avec les lettres d'un mot placées en cercle, trouver un nombre donné de mots, puis passer au niveau suivant ;
+- **Le pendu** : deviner un mot lettre par lettre avant d'avoir trop d'erreurs.
+
+Pour chaque jeu, on coche les longueurs de mots voulues (4, 5, 6 et/ou 7 lettres) : chaque niveau en tire une au sort. On choisit aussi une difficulté, un minuteur par tour et, en option, un **tableau des scores**. Il vaut mieux le laisser décoché quand on joue avec des enfants.
+
+Les points se gagnent en trouvant des mots ; passer son tour ou laisser filer le temps ne rapporte rien :
+- échelle : 1 point par mot, +2 pour le mot final ;
+- roue : 1 point par lettre du mot trouvé ;
+- pendu : 1 point par lettre découverte, +3 pour le mot.
+
+Les mots sont dans le dossier `dico/`. Pour en ajouter, suivez **`dico/CAHIER_DES_CHARGES.md`**.
 On peut jouer seul, à plusieurs sur un même téléphone, ou **en ligne, chacun sur son téléphone, avec un code envoyé par WhatsApp**.
 Il n'y a aucun serveur à vous : le site est statique (GitHub Pages) et les téléphones se parlent directement.
 
@@ -83,11 +96,13 @@ Limites honnêtes : sur certains réseaux (quelques box 4G ou réseaux d'entrepr
 - `index.html` : les écrans
 - `css/style.css` : le style
 - `js/app.js` : l'interface, le mode local, l'hôte et l'invité
-- `js/game.js` : les règles, partagées par tous les modes
+- `js/game.js` : niveaux, tours, scores et règles de l'échelle
 - `js/net.js` : le code de partie, la salle (lien direct + relais de secours), les émojis et la reconnexion
 - `js/relay.js` : le relais de secours (client MQTT minimal et canal chiffré)
 - `js/config.js` : le relais TURN (facultatif)
-- `js/words.js` : le dictionnaire (mots de 4 et 5 lettres, sans accents)
+- `js/words.js` : le dictionnaire, généré par `outils/construire-dico.py` à partir de `dico/` (ne pas modifier à la main)
+- `js/dico.js`, `js/wheel.js`, `js/hangman.js` : l'accès au dictionnaire, la roue des mots et le pendu
+- `dico/` : les listes de mots et le cahier des charges
 - `sw.js` et `manifest.webmanifest` : l'installation et le jeu hors ligne
 - `icons/` : les icônes de l'app
 - `vendor/` : la bibliothèque réseau (Trystero 0.26.0, licence MIT)

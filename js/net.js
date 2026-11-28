@@ -10,7 +10,7 @@ const CDN_LIB = `https://cdn.jsdelivr.net/npm/trystero@${TRYSTERO_VERSION}/+esm`
 const APP_ID = 'echelle-des-mots-pwa-v1';
 
 // Version du protocole : deux téléphones doivent avoir la même pour jouer ensemble
-export const PROTO = 4;
+export const PROTO = 5;
 
 // Alphabet sans caractères qui se confondent quand on recopie à la main :
 // pas de 0/O, 1/I/L, 2/Z (on garde Z), 5/S (on garde S), 6/G (G), 8/B (B), V/U (U).

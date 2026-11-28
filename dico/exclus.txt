@@ -1,0 +1,1 @@
+# Mots à refuser partout (un par ligne, sans accent). Exemple : mots grossiers.

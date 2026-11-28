@@ -1,6 +1,7 @@
-import { W4, W5 } from './words.js';
 import * as E from './game.js';
 import * as N from './net.js';
+import * as Wh from './wheel.js';
+import * as Hg from './hangman.js';
 
 // ---------- outils ----------
 const $ = id => document.getElementById(id);
@@ -11,7 +12,7 @@ const store = {
 };
 // Prénoms : pas de caractères de contrôle ni d'inversion de sens d'écriture, 20 caractères max
 const cleanName = s => String(s || '').replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, '').trim().slice(0, 20);
-const APP_VERSION = '7';
+const APP_VERSION = '8';
 const COLORS = ['var(--p0)', 'var(--p1)', 'var(--p2)', 'var(--p3)'];
 const KB = ['azertyuiop', 'qsdfghjklm', 'wxcvbn'];
 const SCREENS = ['home', 'local', 'create', 'hostLobby', 'join', 'info', 'game'];
@@ -39,17 +40,22 @@ function extractCode(text) {
 }
 
 // ---------- dictionnaire et préférences ----------
-const dico = E.makeDico(W4, W5);
-const cleanList = a => Array.isArray(a) ? a.filter(w => typeof w === 'string' && /^[a-z]{4,5}$/.test(w)).slice(0, E.MAX_EXTRA) : [];
+const dico = E.makeDico();
+const LENS = [4, 5, 6, 7];
+const cleanList = a => Array.isArray(a) ? a.filter(w => typeof w === 'string' && /^[a-z]{4,7}$/.test(w)).slice(0, E.MAX_EXTRA) : [];
 const ex0 = store.get('echelle-extra', {});
-const localExtra = { 4: cleanList(ex0[4]).filter(w => w.length === 4), 5: cleanList(ex0[5]).filter(w => w.length === 5) };
-function remember(w) { const l = localExtra[w.length]; if (!l.includes(w) && l.length < E.MAX_EXTRA) { l.push(w); store.set('echelle-extra', localExtra); } }
-const cfg = Object.assign({ n: 2, names: ['Joueur 1', 'Joueur 2', 'Joueur 3', 'Joueur 4'], len: 4, diff: 'moyen', time: 0, shuffle: false, showCount: false,
-  hMax: 2, hLen: 4, hDiff: 'moyen', hTime: 60, hShuffle: true, myName: '' }, store.get('echelle-cfg', {}));
+const localExtra = {}; for (const n of LENS) localExtra[n] = cleanList(ex0[n]).filter(w => w.length === n);
+const allExtra = () => [].concat(...LENS.map(n => localExtra[n]));
+function remember(w) { const l = localExtra[w.length]; if (l && !l.includes(w) && l.length < E.MAX_EXTRA) { l.push(w); store.set('echelle-extra', localExtra); } }
+const cfg = Object.assign({ n: 2, names: ['Joueur 1', 'Joueur 2', 'Joueur 3', 'Joueur 4'], mode: 'echelle', lens: [4], diff: 'moyen', time: 0, shuffle: false, scores: false, showCount: false,
+  hMax: 2, hMode: 'echelle', hLens: [4], hDiff: 'moyen', hTime: 60, hShuffle: true, hScores: false, myName: '' }, store.get('echelle-cfg', {}));
+for (const k of ['lens', 'hLens']) if (!Array.isArray(cfg[k]) || !cfg[k].length || !cfg[k].every(n => LENS.includes(n))) cfg[k] = [k === 'lens' ? (cfg.len || 4) : (cfg.hLen || 4)];
+if (!(cfg.mode in E.MODES)) cfg.mode = 'echelle'; if (!(cfg.hMode in E.MODES)) cfg.hMode = 'echelle';
 const saveCfg = () => store.set('echelle-cfg', cfg);
 const rec = store.get('echelle-record', { won: 0, stars: 0, played: 0 });
-$('dicoInfo').textContent = `Dictionnaire : ${dico.base[4].size} mots de 4 lettres et ${dico.base[5].size} mots de 5 lettres.`;
-const drawRecord = () => { $('record').textContent = rec.played ? `Sur ce téléphone : ${rec.won} échelle${rec.won > 1 ? 's' : ''} gravie${rec.won > 1 ? 's' : ''} sur ${rec.played}, ${rec.stars} étoile${rec.stars > 1 ? 's' : ''}.` : ''; };
+$('dicoInfo').textContent = `Dictionnaire : ${[3, 4, 5, 6, 7].reduce((t, n) => t + dico.base[n].size, 0).toLocaleString('fr-FR')} mots de 3 à 7 lettres.`;
+const plur = (n, s, p) => n > 1 ? p : s;
+const drawRecord = () => { $('record').textContent = rec.played ? `Sur ce téléphone : ${rec.won} ${plur(rec.won, 'niveau réussi', 'niveaux réussis')} sur ${rec.played}, ${rec.stars} ${plur(rec.stars, 'étoile', 'étoiles')}.` : ''; };
 drawRecord();
 $('appVersion').textContent = `L'échelle des mots · version ${APP_VERSION}`;
 
@@ -57,29 +63,64 @@ function seg(el, items, key, cb) {
   el.innerHTML = items.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${cfg[key] == v}">${l}</button>`).join('');
   el.onclick = e => { const b = e.target.closest('button'); if (!b) return; cfg[key] = isNaN(+b.dataset.v) ? b.dataset.v : +b.dataset.v; for (const x of el.children) x.setAttribute('aria-pressed', x === b); saveCfg(); cb && cb(); };
 }
-const LEN = [[4, '4 lettres'], [5, '5 lettres']], DIF = [['facile', 'Facile'], ['moyen', 'Moyen'], ['difficile', 'Difficile']];
+// Choix multiple des longueurs : chaque niveau tire une longueur parmi celles cochées
+function lenSeg(el, key) {
+  el.innerHTML = LENS.map(n => `<button type="button" data-v="${n}" aria-pressed="${cfg[key].includes(n)}">${n} lettres</button>`).join('');
+  el.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return; const n = +b.dataset.v, s = new Set(cfg[key]);
+    if (s.has(n)) { if (s.size === 1) return toast('Gardez au moins une longueur.'); s.delete(n); } else s.add(n);
+    cfg[key] = [...s].sort(); b.setAttribute('aria-pressed', s.has(n)); saveCfg();
+  };
+}
+const DIF = [['facile', 'Facile'], ['moyen', 'Moyen'], ['difficile', 'Difficile']];
+const DIFF_HELP = {
+  echelle: { facile: 'Chemins courts : 3 à 4 coups.', moyen: 'Chemins de 5 à 6 coups.', difficile: 'Chemins de 7 à 9 coups.' },
+  roue: { facile: 'Peu de mots à trouver (2 à 5 selon la longueur).', moyen: '3 à 8 mots à trouver.', difficile: '4 à 12 mots à trouver.' },
+  pendu: { facile: '9 erreurs permises.', moyen: '7 erreurs permises.', difficile: '5 erreurs permises.' }
+};
+const RULES = {
+  echelle: ['On joue chacun son tour, mais on gagne ou on perd ensemble : discutez !', 'Touchez la lettre à changer dans le dernier mot, puis la nouvelle lettre au clavier. Une seule lettre par tour.', 'Le mot obtenu doit exister et ne pas avoir déjà été joué.', 'Les lettres déjà à la bonne place passent au vert.', 'L\'indice dit d\'abord quelle lettre changer, puis par quelle lettre la remplacer.', 'Une fois le mot atteint, on passe au niveau suivant.'],
+  roue: ['Les lettres d\'un mot sont placées en cercle.', 'Touchez les lettres l\'une après l\'autre (ou glissez le doigt de lettre en lettre) pour écrire un mot de 3 lettres ou plus, puis validez.', 'Chaque mot trouvé compte pour le niveau, et passe la main au joueur suivant.', 'Quand le nombre de mots demandé est atteint, on passe au niveau suivant avec de nouvelles lettres.', 'L\'indice dévoile le début d\'un mot à trouver.'],
+  pendu: ['Il faut deviner le mot caché, lettre par lettre.', 'À tour de rôle, chaque joueur propose une lettre. On peut aussi tenter le mot entier : une erreur s\'il est faux.', 'Chaque mauvaise lettre fait avancer le dessin : attention au nombre d\'erreurs permises.', 'L\'indice dévoile une lettre du mot.']
+};
+const SCORE_RULES = 'Points : un mot trouvé rapporte des points (échelle : 1 par mot, +2 pour le mot final ; roue : 1 par lettre ; pendu : 1 par lettre découverte, +3 pour le mot). Passer ou laisser filer le temps ne rapporte rien.';
+// Bloc « jeu, longueurs, difficulté » (p = '' en local, 'h' pour une partie en ligne)
+function drawOpts(box, p) {
+  const k = x => p ? 'h' + x[0].toUpperCase() + x.slice(1) : x;
+  box.innerHTML = `<label class="f">Jeu</label><div class="seg" data-o="mode"></div>
+    <label class="f">Longueur des mots</label><div class="seg lenseg" data-o="lens"></div>
+    <p class="small" style="margin:4px 0 0">Cochez plusieurs longueurs : chaque niveau en tire une au sort.</p>
+    <label class="f">Difficulté</label><div class="seg" data-o="diff"></div><p class="small" data-o="help" style="margin:4px 0 0"></p>`;
+  const q = o => box.querySelector(`[data-o="${o}"]`);
+  const upd = () => {
+    q('help').textContent = DIFF_HELP[cfg[k('mode')]][cfg[k('diff')]];
+    if (!p) { $('ladderOnlyL').classList.toggle('hidden', cfg.mode !== 'echelle'); $('rulesL').innerHTML = '<ol class="rules">' + RULES[cfg.mode].map(r => `<li>${r}</li>`).join('') + '</ol><p class="small">' + SCORE_RULES + '</p>'; }
+  };
+  seg(q('mode'), [['echelle', 'Échelle'], ['roue', 'Roue des mots'], ['pendu', 'Pendu']], k('mode'), upd);
+  lenSeg(q('lens'), k('lens')); seg(q('diff'), DIF, k('diff'), upd); upd();
+}
 function drawNames() { $('names').innerHTML = cfg.names.slice(0, cfg.n).map((n, i) => `<input data-i="${i}" value="${esc(n)}" maxlength="20" aria-label="Nom du joueur ${i + 1}" style="border-left:6px solid ${COLORS[i]}">`).join(''); }
 $('names').oninput = e => { cfg.names[+e.target.dataset.i] = e.target.value; saveCfg(); };
 function drawLocalSetup() {
   seg($('nbP'), [[1, 'Solo'], [2, '2'], [3, '3'], [4, '4']], 'n', drawNames);
-  seg($('lenSeg'), LEN, 'len'); seg($('diffSeg'), DIF, 'diff');
-  seg($('timeSeg'), [[0, 'Sans limite'], [30, '30 s'], [60, '60 s']], 'time');
-  $('shuffleL').checked = cfg.shuffle; $('showCountSetup').checked = cfg.showCount; drawNames();
+  drawOpts($('optsL'), '');
+  seg($('timeSeg'), [[0, 'Sans limite'], [30, '30 s'], [60, '60 s'], [90, '90 s']], 'time');
+  $('shuffleL').checked = cfg.shuffle; $('scoresL').checked = cfg.scores; $('showCountSetup').checked = cfg.showCount; drawNames();
 }
 function drawCreate() {
   $('hostName').value = cfg.myName;
   seg($('maxSeg'), [[2, '2'], [3, '3'], [4, '4']], 'hMax');
-  seg($('lenSegH'), [[4, '4 lettres'], [5, '5 lettres']], 'hLen'); seg($('diffSegH'), DIF, 'hDiff');
+  drawOpts($('optsH'), 'h');
   seg($('timeSegH'), [[30, '30 s'], [60, '60 s'], [90, '90 s'], [0, 'Sans limite']], 'hTime');
-  $('shuffleH').checked = cfg.hShuffle;
+  $('shuffleH').checked = cfg.hShuffle; $('scoresH').checked = cfg.hScores;
 }
-$('shuffleL').onchange = e => { cfg.shuffle = e.target.checked; saveCfg(); };
-$('shuffleH').onchange = e => { cfg.hShuffle = e.target.checked; saveCfg(); };
-$('showCountSetup').onchange = e => { cfg.showCount = e.target.checked; saveCfg(); };
+for (const [id, key] of [['shuffleL', 'shuffle'], ['shuffleH', 'hShuffle'], ['scoresL', 'scores'], ['scoresH', 'hScores'], ['showCountSetup', 'showCount']])
+  $(id).onchange = e => { cfg[key] = e.target.checked; saveCfg(); };
 
 // ---------- état ----------
 let S = null;                       // état de la partie (fait foi chez l'hôte / en local)
-const V = { mode: 'local', me: -1, sel: -1, pend: '', guestDeadline: 0, pendingLocal: null, recorded: '', lock: null, quitArmed: false };
+let SECRET = '';                    // mot caché du pendu : jamais envoyé aux invités avant la fin
+const V = { mode: 'local', me: -1, sel: -1, pend: '', wsel: [], drag: null, guestDeadline: 0, pendingLocal: null, recorded: '', lock: null, quitArmed: false };
 let H = null, G = null;             // hôte, invité
 
 const canAct = () => !!S && !S.over && (V.mode === 'local' || S.turn === V.me);
@@ -87,44 +128,96 @@ const cur = () => E.cur(S);
 const P = () => S.players[S.turn];
 function say(t, k, html) { const m = $('msg'); m.className = 'msg ' + (k || ''); if (html) m.innerHTML = html; else m.textContent = t || ''; }
 
-// ---------- partie locale ----------
+// ---------- niveaux ----------
+const levelOpts = () => V.mode === 'host' || (H && !S)
+  ? { mode: H.mode, lens: H.lens, diff: H.diff, time: H.time, scores: H.scores, shuffleOrder: H.shuffle }
+  : { mode: cfg.mode, lens: cfg.lens, diff: cfg.diff, time: cfg.time, scores: cfg.scores, shuffleOrder: cfg.shuffle && cfg.n > 1 };
+const START_NOTE = { echelle: 'Touchez la lettre à changer, puis choisissez la nouvelle lettre.', roue: 'Touchez les lettres de la roue (ou glissez le doigt) pour écrire un mot, puis validez.', pendu: 'Choisissez une lettre au clavier.' };
+function applyLevel(r, mode) {
+  if (H) H.pendingWord = null;
+  S = r.st; SECRET = r.secret || ''; S.gid = N.genCode(); V.mode = mode;
+  if (mode === 'host') V.me = S.players.findIndex(x => x.id === H.selfId);
+  const order = S.level === 1 && S.players.length > 1 && levelOpts().shuffleOrder ? `Ordre tiré au sort : ${S.players.map(p => p.name).join(', ')}. ` : '';
+  const lvl = S.level > 1 ? `Niveau ${S.level} : ${S.len} lettres. ` : '';
+  S.note = { k: 'info', t: (order || lvl) + (S.players.length > 1 ? `${P().name} commence. ` : '') + START_NOTE[S.mode] };
+  enterGame(); if (mode === 'host') hostBroadcast();
+}
 function startLocal(ca, cb) {
-  let a, b, len = cfg.len;
   const err = t => { $('setupMsg').textContent = t; };
-  if (ca || cb) {
-    a = E.norm(ca); b = E.norm(cb);
+  let custom = null;
+  if (cfg.mode === 'echelle' && (ca || cb)) {
+    const a = E.norm(ca), b = E.norm(cb);
     if (!a || !b) return err('Indiquez le mot de départ et le mot d\'arrivée, ou laissez les deux vides.');
     if (a.length !== b.length) return err('Les deux mots doivent avoir la même longueur.');
-    if (a.length !== 4 && a.length !== 5) return err('Les mots doivent faire 4 ou 5 lettres.');
-    len = a.length; const s = dico.set(len, localExtra[len]);
+    if (a.length < 4 || a.length > 7) return err('Les mots doivent faire de 4 à 7 lettres.');
+    const s = dico.set(a.length, localExtra[a.length]);
     for (const w of [a, b]) if (!s.has(w)) return err(`« ${E.U(w)} » n'est pas dans le dictionnaire.`);
     if (a === b) return err('Choisissez deux mots différents.');
-  } else { const p = E.pickPuzzle(dico.base[len], cfg.diff); if (!p) return err('Aucune partie trouvée, réessayez.'); [a, b] = p; }
+    custom = { a, b };
+  }
   const players = cfg.names.slice(0, cfg.n).map((n, i) => ({ name: cleanName(n) || `Joueur ${i + 1}` }));
-  const st = E.newGame({ a, b, players, time: cfg.time, custom: !!(ca || cb), extra: localExtra[len], shuffleOrder: cfg.shuffle && cfg.n > 1, dico });
-  if (!st) return err(`Impossible de relier ${E.U(a)} à ${E.U(b)} avec le dictionnaire actuel.`);
-  err(''); S = st; S.gid = N.genCode(); V.mode = 'local'; V.me = -1;
-  S.note = { k: 'info', t: orderNote() || 'Touchez la lettre à changer, puis choisissez la nouvelle lettre.' };
-  enterGame();
+  V.mode = 'local'; V.me = -1;
+  const r = E.newLevel({ ...levelOpts(), players, extra: allExtra(), custom }, null);
+  if (r.err) return err(r.err);
+  err(''); applyLevel(r, 'local');
 }
-const orderNote = () => S.players.length > 1 && (V.mode === 'local' ? cfg.shuffle : H && H.shuffle) ? `Ordre tiré au sort : ${S.players.map(p => p.name).join(', ')}. ${S.players[0].name} commence !` : '';
+function nextLevel() {
+  if (!S || V.mode === 'guest') return;
+  const r = E.newLevel({ ...levelOpts(), extra: allExtra() }, S);
+  if (r.err) return toast(r.err);
+  applyLevel(r, V.mode);
+}
 
 // ---------- écran de jeu ----------
 function enterGame() {
-  show('game'); $('showCount').checked = cfg.showCount; V.sel = -1; V.pend = ''; V.pendingLocal = null; V.quitArmed = false; $('quit').textContent = 'Quitter la partie';
+  show('game'); $('showCount').checked = cfg.showCount; V.sel = -1; V.pend = ''; V.wsel = []; V.drag = null; V.pendingLocal = null; V.quitArmed = false; $('quit').textContent = 'Quitter la partie';
   $('win').classList.add('hidden'); $('playZone').classList.remove('hidden'); $('netBanner').classList.add('hidden');
   say(S.note.t, S.note.k); render(true); if (S.over) finish();
 }
+const DONE = { echelle: 'Échelle gravie !', roue: 'Niveau réussi !', pendu: 'Mot trouvé !' };
 function turnText() {
-  if (S.over) return S.won ? 'Échelle gravie !' : 'Partie terminée';
+  if (S.over) return S.won ? DONE[S.mode] : (S.mode === 'pendu' ? 'Perdu…' : 'Niveau terminé');
   if (V.mode === 'local') return S.players.length > 1 ? `Au tour de ${P().name}` : 'À vous de jouer';
   return S.turn === V.me ? `À vous de jouer, ${P().name} !` : `Au tour de ${P().name}`;
 }
+const STATS = { echelle: ['coups joués', 'minimum'], roue: ['mots trouvés', 'à trouver'], pendu: ['erreurs', 'permises'] };
 function render(pop) {
   if (!S) return;
-  const c = cur(), act = canAct();
+  const act = canAct(), m = S.mode;
   document.documentElement.style.setProperty('--pc', S.over ? 'var(--ok)' : COLORS[S.turn]);
   $('stage').style.setProperty('--n', S.len);
+  for (const [id, md] of [['ladderBox', 'echelle'], ['wheelBox', 'roue'], ['hangBox', 'pendu']]) $(id).classList.toggle('hidden', m !== md);
+  $('lvlInfo').textContent = `${E.MODES[m]} · niveau ${S.level} · ${S.len} lettres`;
+  if (m === 'roue') renderWheel(act); else if (m === 'pendu') renderHang(act); else renderLadder(act, pop);
+  // équipe et chiffres
+  $('turn').textContent = $('turnTop').textContent = turnText();
+  for (const id of ['turn', 'turnTop']) $(id).style.setProperty('--pc', S.over ? 'var(--ok)' : COLORS[S.turn]);
+  $('team').innerHTML = S.players.map((p, i) => `<span class="mate${i === S.turn && !S.over ? ' on' : ''}${p.on ? '' : ' gone'}" style="--pc:${COLORS[i]}"><span class="dot${p.on ? '' : ' off'}"></span>${esc(p.name)}${i === V.me ? ' (vous)' : ''}</span>`).join('');
+  const st = m === 'roue' ? [S.found.length, S.need] : m === 'pendu' ? [S.errors, S.maxErr] : [S.chain.length - 1, S.opt];
+  $('sMoves').textContent = st[0]; $('sOpt').textContent = st[1]; $('sHints').textContent = S.hints;
+  $('sMovesL').textContent = STATS[m][0]; $('sOptL').textContent = STATS[m][1];
+  renderScores();
+  // clavier : choix de lettre (échelle), lettre proposée (pendu), inutile pour la roue
+  $('kb').classList.toggle('hidden', m === 'roue');
+  $('kb').innerHTML = KB.map(r => `<div class="kr">${[...r].map(l => {
+    let cls = 'k', dis = !act;
+    if (m === 'echelle' && act && S.hint.lvl > 1 && l === S.hint.l) cls += ' hint';
+    if (m === 'pendu' && S.tried.includes(l)) { cls += S.mask.includes(l) || (S.word && S.word.includes(l)) ? ' good' : ' bad'; dis = true; }
+    return `<button type="button" class="${cls}" data-l="${l}"${dis ? ' disabled' : ''}>${E.U(l)}</button>`;
+  }).join('')}</div>`).join('');
+  $('ok').classList.toggle('hidden', m === 'pendu'); $('clear').classList.toggle('hidden', m === 'pendu'); $('shuffleW').classList.toggle('hidden', m !== 'roue');
+  for (const id of ['ok', 'clear', 'hint']) $(id).disabled = !act;
+  $('word').disabled = !act;
+  $('typeSum').textContent = m === 'pendu' ? 'Proposer le mot entier' : m === 'roue' ? 'Écrire le mot au clavier' : 'Écrire le mot en entier';
+  $('pass').disabled = !act; $('pass').classList.toggle('hidden', S.players.length < 2);
+  $('undo').classList.toggle('hidden', V.mode === 'guest' || m !== 'echelle'); $('giveup').classList.toggle('hidden', V.mode === 'guest');
+  $('undo').disabled = S.over || m !== 'echelle' || S.chain.length < 2; $('giveup').disabled = S.over;
+  $('showCountRow').classList.toggle('hidden', m !== 'echelle');
+  if (m !== 'echelle') $('trail').innerHTML = '';
+  renderApprove();
+}
+function renderLadder(act, pop) {
+  const c = cur();
   $('goal').innerHTML = [...S.b].map((l, i) => `<span class="t${c[i] === l ? ' got' : ''}">${esc(l)}</span>`).join('');
   $('cur').className = 'tiles cur' + (pop ? ' pop' : '') + (act ? '' : ' wait');
   $('cur').innerHTML = [...c].map((l, i) => {
@@ -134,43 +227,105 @@ function render(pop) {
   }).join('');
   const last = S.chain[S.chain.length - 1];
   $('curLbl').innerHTML = S.won ? '<b>Mot atteint !</b>' : last.p < 0 ? 'Mot de départ' : `Dernier mot, joué par <b style="color:${COLORS[last.p]}">${esc(S.players[last.p].name)}</b>`;
-  // échelle
   const R = S.over ? { n: 0 } : E.remaining(S, E.setFor(S, dico)), lad = $('ladder');
   let rungs, txt, cls = 'ladder';
   if (S.won) { rungs = 1; txt = 'Arrivés !'; cls += ' close'; }
-  else if (S.over) { rungs = 1; txt = 'Partie terminée'; cls += ' unknown'; }
+  else if (S.over) { rungs = 1; txt = 'Niveau terminé'; cls += ' unknown'; }
   else if (R.n === null) { rungs = 2; txt = R.dead ? 'Plus de chemin connu : annulez' : 'Impasse : annulez un coup'; cls += ' unknown'; }
   else if ($('showCount').checked) { rungs = Math.min(Math.max(R.n, 1), 7); txt = R.n === 1 ? 'Plus qu\'un coup !' : `Encore ${R.n} coups minimum`; if (R.n <= 2) cls += ' close'; }
   else { rungs = 3; txt = '? coups restants'; cls += ' unknown'; }
   lad.className = cls; lad.innerHTML = '<div class="rung"></div>'.repeat(rungs) + `<span class="count">${esc(txt)}</span>`;
-  // équipe
-  $('turn').textContent = $('turnTop').textContent = turnText();
-  for (const id of ['turn', 'turnTop']) $(id).style.setProperty('--pc', S.over ? 'var(--ok)' : COLORS[S.turn]);
-  $('team').innerHTML = S.players.map((p, i) => `<span class="mate${i === S.turn && !S.over ? ' on' : ''}${p.on ? '' : ' gone'}" style="--pc:${COLORS[i]}"><span class="dot${p.on ? '' : ' off'}"></span>${esc(p.name)}${i === V.me ? ' (vous)' : ''}</span>`).join('');
-  $('sMoves').textContent = S.chain.length - 1; $('sHints').textContent = S.hints; $('sOpt').textContent = S.opt;
   $('trail').innerHTML = S.chain.map((s, i) => `${i ? '<span class="sep">›</span>' : ''}<span class="chip" style="${s.p >= 0 ? '--pc:' + COLORS[s.p] : ''}">${esc(s.w)}</span>`).join('') + (S.won ? '' : `<span class="sep">› … ›</span><span class="chip" style="--pc:var(--red);border-style:dashed">${esc(S.b)}</span>`);
-  $('kb').innerHTML = KB.map(r => `<div class="kr">${[...r].map(l => `<button type="button" class="k${act && S.hint.lvl > 1 && l === S.hint.l ? ' hint' : ''}" data-l="${l}"${act ? '' : ' disabled'}>${E.U(l)}</button>`).join('')}</div>`).join('');
-  for (const id of ['ok', 'clear', 'hint']) $(id).disabled = !act;
-  $('word').disabled = !act;
-  $('pass').disabled = !act; $('pass').classList.toggle('hidden', S.players.length < 2);
-  $('undo').classList.toggle('hidden', V.mode === 'guest'); $('giveup').classList.toggle('hidden', V.mode === 'guest');
-  $('undo').disabled = S.over || S.chain.length < 2; $('giveup').disabled = S.over;
-  renderApprove();
 }
+// ----- roue des mots -----
+const wpos = (k, n) => { const a = -Math.PI / 2 + k * 2 * Math.PI / n; return [50 + 36 * Math.cos(a), 50 + 36 * Math.sin(a)]; };
+function wperm() {
+  const n = S.letters.length;
+  if (V.wkey !== S.gid || !V.wperm || V.wperm.length !== n) { V.wkey = S.gid; V.wperm = [...Array(n).keys()]; V.wsel = []; }
+  return V.wperm;
+}
+function renderWheel(act) {
+  const L = S.letters, n = L.length, perm = wperm(), w = V.wsel.map(i => L[i]).join('');
+  $('wProg').textContent = S.won ? `Niveau réussi : ${S.found.length} mots trouvés !` : `${S.found.length} / ${S.need} mots trouvés` + (S.total > S.need ? ` · ${S.total} possibles` : '');
+  $('wWord').innerHTML = w ? [...w].map(l => `<span class="t">${esc(l)}</span>`).join('')
+    : S.hint.t ? [...S.hint.t].map(c => `<span class="t ghost">${c === '_' ? '' : esc(c)}</span>`).join('') : '<span class="t ghost"></span>';
+  const pts = V.wsel.map(i => wpos(perm.indexOf(i), n).map(v => v.toFixed(1)).join(',')).join(' ');
+  $('wheel').innerHTML = `<svg viewBox="0 0 100 100"><polyline points="${pts}" fill="none" stroke="var(--pc)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/></svg>` +
+    perm.map((li, k) => { const [x, y] = wpos(k, n); return `<button type="button" class="wl${V.wsel.includes(li) ? ' on' : ''}" data-i="${li}" style="left:${x}%;top:${y}%"${act ? '' : ' disabled'}>${esc(L[li])}</button>`; }).join('');
+  $('wFound').innerHTML = S.found.map(f => `<span class="chip" style="${f.p >= 0 ? '--pc:' + COLORS[f.p] : ''}">${esc(f.w)}</span>`).join('') || '<span class="small">Aucun mot trouvé pour l\'instant.</span>';
+}
+function wheelAdd(i) {
+  if (!canAct() || V.wsel.includes(i)) return;
+  V.wsel.push(i); renderWheel(true); say(E.U(V.wsel.map(j => S.letters[j]).join('')), 'info');
+}
+function submitWheel() {
+  if (!canAct()) return;
+  const w = V.wsel.map(i => S.letters[i]).join('');
+  if (w.length < 3) return say('Il faut au moins 3 lettres.', 'err');
+  V.wsel = []; renderWheel(true); intent('word', { w });
+}
+$('wheel').addEventListener('pointerdown', e => {
+  const b = e.target.closest('.wl'); if (!b || !canAct()) return;
+  e.preventDefault(); const i = +b.dataset.i;
+  if (V.wsel[V.wsel.length - 1] === i) { V.wsel.pop(); renderWheel(true); return; }   // toucher la dernière lettre l'enlève
+  try { $('wheel').setPointerCapture(e.pointerId); } catch (err) {}
+  V.drag = { moved: false }; wheelAdd(i);
+});
+$('wheel').addEventListener('pointermove', e => {
+  if (!V.drag) return;
+  const b = document.elementFromPoint(e.clientX, e.clientY)?.closest('.wl'); if (!b) return;
+  const i = +b.dataset.i;
+  if (!V.wsel.includes(i)) { V.drag.moved = true; wheelAdd(i); }
+  else if (V.wsel.length >= 2 && V.wsel[V.wsel.length - 2] === i) { V.wsel.pop(); V.drag.moved = true; renderWheel(true); }
+});
+const endDrag = () => { const d = V.drag; V.drag = null; if (d && d.moved && V.wsel.length >= 3) submitWheel(); };
+$('wheel').addEventListener('pointerup', endDrag); $('wheel').addEventListener('pointercancel', () => { V.drag = null; });
+$('shuffleW').onclick = () => { if (!S || S.mode !== 'roue') return; E.shuffle(wperm()); renderWheel(canAct()); };
+// ----- pendu -----
+const HANG = ['<line class="gal" x1="8" y1="104" x2="70" y2="104"/>', '<line class="gal" x1="24" y1="104" x2="24" y2="6"/>', '<line class="gal" x1="24" y1="6" x2="82" y2="6"/>',
+  '<line class="gal" x1="24" y1="24" x2="42" y2="6"/>', '<line class="gal" x1="82" y1="6" x2="82" y2="20"/>', '<circle class="man" cx="82" cy="29" r="9"/>',
+  '<line class="man" x1="82" y1="38" x2="82" y2="66"/>', '<line class="man" x1="82" y1="46" x2="70" y2="58"/>', '<line class="man" x1="82" y1="46" x2="94" y2="58"/>',
+  '<path class="man" d="M82 66 L72 86 M82 66 L92 86"/>'];
+function renderHang() {
+  const k = S.over && !S.won ? HANG.length : Math.round(S.errors / S.maxErr * HANG.length);
+  $('hang').innerHTML = HANG.slice(0, k).join('');
+  const shown = S.word || S.mask;
+  $('hMask').innerHTML = [...shown].map((c, i) => `<span class="t${S.mask[i] !== '_' ? ' open' : S.word ? ' got' : ''}">${c === '_' ? '' : esc(c)}</span>`).join('');
+  const bad = [...S.tried].filter(l => !(S.word || S.mask).includes(l) || (!S.word && !S.mask.includes(l)));
+  $('hInfo').innerHTML = `Erreurs : <b>${S.errors}</b> / ${S.maxErr}` + (bad.length ? ` · lettres absentes : ${esc(bad.map(E.U).join(' '))}` : '');
+}
+// ----- scores -----
+function scoresHTML() {
+  return S.players.map((p, i) => ({ p, i })).sort((a, b) => b.p.score - a.p.score)
+    .map(({ p, i }, r) => `<div class="scorerow" style="--pc:${COLORS[i]}"><span class="rk">${r + 1}</span><span>${esc(p.name)}${i === V.me ? ' (vous)' : ''}</span><b>${p.score}</b></div>`).join('');
+}
+function renderScores() { $('scoreCard').classList.toggle('hidden', !S.scores); if (S.scores) $('scores').innerHTML = scoresHTML(); }
+
 function finish() {
-  const moves = S.chain.length - 1, st = E.stars(S);
+  const st = E.stars(S), m = S.mode;
   if (V.recorded !== S.gid) { V.recorded = S.gid; rec.played++; if (S.won) { rec.won++; rec.stars += st; } store.set('echelle-record', rec); drawRecord(); }
   $('playZone').classList.add('hidden'); const w = $('win'); w.classList.remove('hidden'); w.classList.toggle('lost', !S.won);
-  const s = E.path(S.a, S.b, E.setFor(S, dico)), same = S.won && s && s.join() === S.chain.map(x => x.w).join();
-  let btns = '';
-  if (V.mode === 'local') btns = `<button id="again">Nouvelle échelle</button>${S.custom ? '<button class="ghost" id="same">Rejouer la même</button>' : ''}`;
-  else if (V.mode === 'host') btns = '<button id="againOnline">Nouvelle échelle pour tous</button>';
-  else btns = `<p class="small">En attente de ${esc(G ? G.hostName : 'l\'hôte')} pour la prochaine échelle…</p>`;
-  w.innerHTML = (S.won ? `<h3>Bravo l'équipe !</h3><div class="stars" aria-label="${st} étoiles sur 3">${'★'.repeat(st)}<span class="off">${'★'.repeat(3 - st)}</span></div>
-    <p>${E.U(S.a)} → ${E.U(S.b)} en <b>${moves}</b> coup${moves > 1 ? 's' : ''} (minimum ${S.opt})${S.hints ? `, avec ${S.hints} indice${S.hints > 1 ? 's' : ''}` : ', sans indice'}.${st === 3 ? ' Un chemin parfait !' : ''}</p>`
-    : `<h3>Partie abandonnée</h3><p>Il fallait relier ${E.U(S.a)} à ${E.U(S.b)}.</p>`) +
-    (same ? '' : `<p class="small">${S.won && moves === S.opt ? 'Un autre chemin parfait' : 'Un chemin le plus court'} :</p><p class="sol">${esc((s || []).join(' → '))}</p>`) +
-    `<div class="row" style="justify-content:center">${btns}</div>`;
+  const stars = `<div class="stars" aria-label="${st} étoiles sur 3">${'★'.repeat(st)}<span class="off">${'★'.repeat(3 - st)}</span></div>`;
+  const hints = S.hints ? `, avec ${S.hints} ${plur(S.hints, 'indice', 'indices')}` : ', sans indice';
+  let html = '';
+  if (m === 'echelle') {
+    const moves = S.chain.length - 1, s = E.path(S.a, S.b, E.setFor(S, dico)), same = S.won && s && s.join() === S.chain.map(x => x.w).join();
+    html = (S.won ? `<h3>Bravo l'équipe !</h3>${stars}<p>${E.U(S.a)} → ${E.U(S.b)} en <b>${moves}</b> ${plur(moves, 'coup', 'coups')} (minimum ${S.opt})${hints}.${st === 3 ? ' Un chemin parfait !' : ''}</p>`
+      : `<h3>Niveau abandonné</h3><p>Il fallait relier ${E.U(S.a)} à ${E.U(S.b)}.</p>`) +
+      (same ? '' : `<p class="small">${S.won && moves === S.opt ? 'Un autre chemin parfait' : 'Un chemin le plus court'} :</p><p class="sol">${esc((s || []).join(' → '))}</p>`);
+  } else if (m === 'roue') {
+    const left = Wh.subwords(S.letters.join('')).filter(x => !S.found.some(f => f.w === x));
+    html = (S.won ? `<h3>Niveau réussi !</h3>${stars}` : '<h3>Niveau abandonné</h3>') + `<p>${S.found.length} ${plur(S.found.length, 'mot trouvé', 'mots trouvés')}${hints}.</p>` +
+      (left.length ? `<p class="small">D'autres mots possibles :</p><p class="sol">${esc(left.slice(0, 30).join(' · '))}${left.length > 30 ? ' …' : ''}</p>` : '<p>Tous les mots possibles ont été trouvés !</p>');
+  } else {
+    html = (S.won ? `<h3>Mot trouvé !</h3>${stars}` : '<h3>Perdu…</h3>') + `<p>Le mot était <b>${esc(E.U(S.word || SECRET))}</b>${S.won ? hints : ''}.</p>`;
+  }
+  if (S.scores) html += `<div class="card" style="margin:12px auto;max-width:360px;text-align:left"><h2>Scores</h2>${scoresHTML()}</div>`;
+  let btns;
+  if (V.mode === 'local') btns = `<button id="next">Niveau suivant</button>${m === 'echelle' && S.custom ? '<button class="ghost" id="same">Rejouer la même</button>' : ''}`;
+  else if (V.mode === 'host') btns = '<button id="next">Niveau suivant pour tous</button>';
+  else btns = `<p class="small">En attente de ${esc(G ? G.hostName : 'l\'hôte')} pour le niveau suivant…</p>`;
+  w.innerHTML = html + `<div class="row" style="justify-content:center">${btns}</div>`;
 }
 
 // ---------- actions (local / hôte : seule autorité) ----------
@@ -178,47 +333,75 @@ function intent(type, data = {}) {
   if (!S) return;
   if (V.mode === 'guest') {
     if (!G || !G.hostId) return;
-    G.net.send({ t: type, w: data.w }, G.hostId);
-    if (type === 'move') say('Envoyé…', 'info');
+    G.net.send({ t: type, w: data.w, l: data.l }, G.hostId);
+    if (type === 'move' || type === 'word' || type === 'guess') say('Envoyé…', 'info');
     return;
   }
   const seat = V.mode === 'local' ? S.turn : V.me;
   const r = handle(seat, type, data);
   if (r) say(r.err, 'err', r.html);
 }
+const txt12 = x => typeof x === 'string' ? x.slice(0, 12) : '';
 function handle(seat, type, d) {
   if (!S || S.over) return { err: 'La partie est terminée.' };
-  const set = E.setFor(S, dico);
-  if ((type === 'move' || type === 'hint' || type === 'pass') && seat !== S.turn) return { err: 'Ce n\'est pas votre tour.' };
+  if (['move', 'word', 'letter', 'guess', 'hint', 'pass'].includes(type) && seat !== S.turn) return { err: 'Ce n\'est pas votre tour.' };
+  const m = S.mode, who = S.players[seat]?.name || '', next = () => S.players.length > 1 ? ` À ${P().name}.` : '';
   switch (type) {
     case 'move': {
-      const w = E.norm(typeof d.w === 'string' ? d.w.slice(0, 12) : '');
+      if (m !== 'echelle') return { err: 'Action inconnue.' };
+      const set = E.setFor(S, dico), w = E.norm(txt12(d.w));
       const c = E.check(S, set, w); if (c.err) return { err: c.err };
       if (c.unknown) {
         if (V.mode === 'local' || seat === V.me) { V.pendingLocal = w; return { html: `« ${esc(E.U(w))} » n'est pas dans le dictionnaire.<br><button type="button" class="ghost" id="accept">${S.players.length > 1 ? 'L\'équipe accepte ce mot' : 'Accepter ce mot'}</button>` }; }
-        H.pendingWord = { w, seat, n: S.chain.length }; renderApprove(); alertHost(`${S.players[seat].name} propose « ${E.U(w)} » : à vous de décider.`);
+        H.pendingWord = { w, seat, n: S.chain.length }; renderApprove(); alertHost(`${who} propose « ${E.U(w)} » : à vous de décider.`);
         return { err: `« ${E.U(w)} » n'est pas dans le dictionnaire : ${H.name} décide.` };
       }
       E.play(S, w, seat); break;
     }
-    case 'hint': { const r = E.hint(S, set); if (r.err) return { err: r.err }; S.note = { k: 'info', t: (S.players.length > 1 ? S.players[seat].name + ' demande un indice. ' : '') + r.msg }; break; }
-    case 'pass': { const was = S.players[seat].name; E.advance(S); S.note = { k: 'info', t: `${was} passe la main à ${P().name}.` }; break; }
+    case 'word': {
+      if (m !== 'roue') return { err: 'Action inconnue.' };
+      const w = E.norm(txt12(d.w)), c = Wh.check(S, w); if (c.err) return { err: c.err };
+      S.found.push({ w, p: seat }); E.award(S, seat, w.length);
+      if (S.hint.t && S.hint.t.length === w.length && w.startsWith(S.hint.t.replace(/_/g, ''))) S.hint = { t: '' };
+      if (S.found.length >= S.need) { S.over = true; S.won = true; S.deadline = 0; S.note = { k: 'ok', t: `${who} trouve ${E.U(w)} : niveau réussi !` }; }
+      else { E.advance(S); S.note = { k: 'ok', t: `${who} trouve ${E.U(w)} (+${w.length}). ${S.found.length}/${S.need}.` + next() }; }
+      break;
+    }
+    case 'letter': case 'guess': {
+      if (m !== 'pendu' || !SECRET) return { err: 'Action inconnue.' };
+      const val = E.norm(txt12(type === 'letter' ? d.l : d.w)), r = type === 'letter' ? Hg.letter(S, SECRET, val.slice(0, 1)) : Hg.word(S, SECRET, val);
+      if (r.err) return { err: r.err };
+      if (r.hit) E.award(S, seat, r.hit);
+      const what = type === 'letter' ? `la lettre ${E.U(val.slice(0, 1))}` : `le mot ${E.U(val)}`;
+      if (r.done) { E.award(S, seat, 3); S.over = true; S.won = true; S.deadline = 0; S.note = { k: 'ok', t: `${who} trouve le mot ${E.U(SECRET)} !` }; }
+      else if (r.lost) { S.over = true; S.won = false; S.deadline = 0; S.note = { k: 'err', t: `${who} propose ${what}… Perdu ! Le mot était ${E.U(SECRET)}.` }; }
+      else { E.advance(S); S.note = { k: r.hit ? 'ok' : 'err', t: `${who} propose ${what} : ${r.hit ? (r.hit > 1 ? r.hit + ' lettres trouvées !' : 'bien vu !') : 'raté.'}` + next() }; }
+      break;
+    }
+    case 'hint': {
+      const pre = S.players.length > 1 ? who + ' demande un indice. ' : '';
+      if (m === 'roue') { const r = Wh.hint(S); if (r.err) return { err: r.err }; S.hint = { t: r.t }; S.hints++; S.note = { k: 'info', t: pre + r.msg }; }
+      else if (m === 'pendu') { const r = Hg.hint(S, SECRET); if (r.err) return { err: r.err }; S.hints++; if (r.done) { S.over = true; S.won = true; S.deadline = 0; } S.note = { k: 'info', t: pre + r.msg }; }
+      else { const r = E.hint(S, E.setFor(S, dico)); if (r.err) return { err: r.err }; S.note = { k: 'info', t: pre + r.msg }; }
+      break;
+    }
+    case 'pass': { E.advance(S); S.note = { k: 'info', t: `${who} passe la main à ${P().name}.` }; break; }
     case 'undo': if (!E.undo(S)) return { err: 'Rien à annuler.' }; break;
-    case 'giveup': S.over = true; S.won = false; S.deadline = 0; S.note = { k: 'err', t: 'Partie abandonnée.' }; break;
+    case 'giveup': S.over = true; S.won = false; S.deadline = 0; if (m === 'pendu') S.word = SECRET; S.note = { k: 'err', t: 'Niveau abandonné.' + (m === 'pendu' ? ` Le mot était ${E.U(SECRET)}.` : '') }; break;
     default: return { err: 'Action inconnue.' };
   }
   changed(true); return null;
 }
 function changed(pop) {
-  V.sel = -1; V.pend = ''; V.pendingLocal = null;
-  if (H && H.pendingWord && (S.chain.length !== H.pendingWord.n || S.turn !== H.pendingWord.seat || S.over)) H.pendingWord = null;
-  if (S.hint.lvl > 0 && canAct()) V.sel = S.hint.idx;
+  V.sel = -1; V.pend = ''; V.pendingLocal = null; V.wsel = [];
+  if (H && H.pendingWord && (S.mode !== 'echelle' || S.chain.length !== H.pendingWord.n || S.turn !== H.pendingWord.seat || S.over)) H.pendingWord = null;
+  if (S.mode === 'echelle' && S.hint.lvl > 0 && canAct()) V.sel = S.hint.idx;
   say(S.note.t, S.note.k); render(pop);
   if (S.over) finish(); else { $('win').classList.add('hidden'); $('playZone').classList.remove('hidden'); }
   if (V.mode === 'host') hostBroadcast();
 }
 function acceptOwnWord() {
-  const w = V.pendingLocal; if (!w || !canAct()) return;
+  const w = V.pendingLocal; if (!w || !canAct() || S.mode !== 'echelle') return;
   const c = E.check(S, E.setFor(S, dico), w); if (c.err) return say(c.err, 'err');
   if (!S.extra.includes(w)) S.extra.push(w); remember(w);
   E.play(S, w, V.mode === 'local' ? S.turn : V.me); changed(true);
@@ -244,29 +427,46 @@ function submitTiles() {
   const c = cur(); intent('move', { w: c.slice(0, V.sel) + V.pend + c.slice(V.sel + 1) });
 }
 $('cur').addEventListener('click', e => { const b = e.target.closest('.t'); if (b) selectTile(+b.dataset.i); });
-$('kb').addEventListener('click', e => { const b = e.target.closest('.k'); if (b) typeLetter(b.dataset.l); });
-$('ok').onclick = submitTiles;
-$('clear').onclick = () => { V.sel = -1; V.pend = ''; render(); say('Touchez la lettre à changer.', 'info'); };
+$('kb').addEventListener('click', e => {
+  const b = e.target.closest('.k'); if (!b || !S) return;
+  if (S.mode === 'pendu') { if (canAct()) intent('letter', { l: b.dataset.l }); } else typeLetter(b.dataset.l);
+});
+$('ok').onclick = () => S && S.mode === 'roue' ? submitWheel() : submitTiles();
+$('clear').onclick = () => {
+  if (S && S.mode === 'roue') { V.wsel = []; renderWheel(canAct()); return say('Touchez les lettres de la roue.', 'info'); }
+  V.sel = -1; V.pend = ''; render(); say('Touchez la lettre à changer.', 'info');
+};
 $('msg').addEventListener('click', e => { if (e.target.id === 'accept') acceptOwnWord(); });
-$('typeForm').addEventListener('submit', e => { e.preventDefault(); if (!canAct()) return; const parts = $('word').value.split(/[^A-Za-zÀ-ÿœŒæÆ]+/).filter(Boolean); $('word').value = ''; intent('move', { w: parts[parts.length - 1] || '' }); });
+$('typeForm').addEventListener('submit', e => {
+  e.preventDefault(); if (!canAct()) return;
+  const parts = $('word').value.split(/[^A-Za-zÀ-ÿœŒæÆ]+/).filter(Boolean); $('word').value = '';
+  intent(S.mode === 'roue' ? 'word' : S.mode === 'pendu' ? 'guess' : 'move', { w: parts[parts.length - 1] || '' });
+});
 $('hint').onclick = () => intent('hint');
 $('pass').onclick = () => intent('pass');
 $('undo').onclick = () => intent('undo');
 $('giveup').onclick = () => intent('giveup');
 $('showCount').onchange = e => { cfg.showCount = e.target.checked; saveCfg(); render(); };
 $('win').addEventListener('click', e => {
-  if (e.target.id === 'again') startLocal();
+  if (e.target.id === 'next') nextLevel();
   if (e.target.id === 'same') startLocal(S.a, S.b);
-  if (e.target.id === 'againOnline') hostRound();
 });
 document.addEventListener('keydown', e => {
   if ($('game').classList.contains('hidden') || !canAct()) return;
   if (e.target.closest('input,textarea,select') || e.ctrlKey || e.metaKey || e.altKey) return;
-  const k = E.norm(e.key);
+  const k = E.norm(e.key), letter = k.length === 1 && e.key.length === 1;
+  if (S.mode === 'pendu') { if (letter) { e.preventDefault(); intent('letter', { l: k }); } return; }
+  if (S.mode === 'roue') {
+    if (letter) { e.preventDefault(); const i = S.letters.findIndex((l, j) => l === k && !V.wsel.includes(j)); if (i >= 0) wheelAdd(i); }
+    else if (e.key === 'Enter') { e.preventDefault(); submitWheel(); }
+    else if (e.key === 'Backspace') { e.preventDefault(); V.wsel.pop(); renderWheel(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); $('clear').click(); }
+    return;
+  }
   if (e.key === 'Enter') { if (e.target.closest('button') && !e.target.closest('.k,.cur .t')) return; e.preventDefault(); submitTiles(); }
   else if (e.key === 'Escape' || e.key === 'Backspace') { e.preventDefault(); $('clear').click(); }
   else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const d = e.key === 'ArrowLeft' ? -1 : 1; selectTile(((V.sel < 0 ? (d > 0 ? -1 : 0) : V.sel) + d + S.len) % S.len); }
-  else if (k.length === 1 && e.key.length === 1) { e.preventDefault(); typeLetter(k); }
+  else if (letter) { e.preventDefault(); typeLetter(k); }
 });
 
 // Minuteur : l'hôte (ou le téléphone en local) décide ; l'invité affiche
@@ -367,13 +567,13 @@ document.addEventListener('visibilitychange', () => {
 // HÔTE
 // =====================================================================
 const inviteUrl = () => location.origin + location.pathname + '#' + N.fmtCode(H.code);
-const inviteText = () => `Rejoins ma partie de « L'échelle des mots » ! Touche ce lien : ${inviteUrl()}\nOu ouvre le jeu, choisis « Rejoindre » et entre le code : ${N.fmtCode(H.code)}`;
+const inviteText = () => `Rejoins ma partie de « ${E.MODES[H.mode]} » ! Touche ce lien : ${inviteUrl()}\nOu ouvre le jeu, choisis « Rejoindre » et entre le code : ${N.fmtCode(H.code)}`;
 
 async function createRoom() {
   const name = cleanName($('hostName').value);
   if (!name) { $('createMsg').textContent = 'Indiquez votre prénom.'; $('hostName').focus(); return; }
   $('createMsg').textContent = ''; cfg.myName = name; saveCfg();
-  H = { code: N.genCode(), name, max: cfg.hMax, len: cfg.hLen, diff: cfg.hDiff, time: cfg.hTime, shuffle: cfg.hShuffle,
+  H = { code: N.genCode(), name, max: cfg.hMax, mode: cfg.hMode, lens: cfg.hLens.slice(), diff: cfg.hDiff, time: cfg.hTime, shuffle: cfg.hShuffle, scores: cfg.hScores,
     net: null, selfId: '', peers: new Map(), seats: [{ name, id: '' }], started: false, pendingWord: null, copied: false };
   $('codeShow').innerHTML = N.fmtCode(H.code).split('-').map(g => `<span>${g}</span>`).join('');
   $('shareInvite').classList.toggle('hidden', !navigator.share);
@@ -425,9 +625,10 @@ async function hostMsg(d, id) {
   if (r.st !== 'ok' || !H.started || !S) return;
   if (d.t === 'bye') return hostLeave(id);
   const seat = S.players.findIndex(p => p.id === id); if (seat < 0) return;
-  if (d.t !== 'move' && d.t !== 'hint' && d.t !== 'pass') return;
-  if (d.t === 'move' && (typeof d.w !== 'string' || d.w.length > 12)) return;
-  const res = handle(seat, d.t, { w: d.w });
+  if (!['move', 'word', 'guess', 'letter', 'hint', 'pass'].includes(d.t)) return;
+  if ((d.t === 'move' || d.t === 'word' || d.t === 'guess') && (typeof d.w !== 'string' || d.w.length > 12)) return;
+  if (d.t === 'letter' && (typeof d.l !== 'string' || d.l.length > 2)) return;
+  const res = handle(seat, d.t, { w: d.w, l: d.l });
   if (res && res.err) H.net.send({ t: 'err', m: res.err.slice(0, 300) }, id);
 }
 function alertHost(t) {
@@ -504,22 +705,14 @@ function onInviteClick(e) {
 }
 $('invites').addEventListener('click', onInviteClick);
 $('approve').addEventListener('click', onInviteClick);
-function hostRound(first) {
-  const players = first ? H.seats.map(s => ({ name: s.name, id: s.id })) : S.players.map(p => ({ name: p.name, id: p.id }));
-  const off = first ? [] : S.players.filter(p => !p.on).map(p => p.id);
-  const p = E.pickPuzzle(dico.base[H.len], H.diff); if (!p) return toast('Aucune partie trouvée, réessayez.');
-  S = E.newGame({ a: p[0], b: p[1], players, time: H.time, extra: localExtra[H.len], shuffleOrder: H.shuffle, dico });
-  for (const pl of S.players) if (off.includes(pl.id)) pl.on = false;
-  if (!S.players[S.turn].on) E.advance(S);
-  S.gid = N.genCode(); V.mode = 'host'; V.me = S.players.findIndex(x => x.id === H.selfId); H.pendingWord = null;
-  S.note = { k: 'info', t: orderNote() || `C'est parti ! ${S.players[S.turn].name} commence.` };
-  enterGame(); hostBroadcast();
-}
 function startOnline() {
   if (!H || H.seats.length < 2) return;
   H.started = true;
   for (const [id, r] of H.peers) if (r.st === 'pending') refusePeer(id, 'La partie a commencé.');
-  hostRound(true);
+  V.mode = 'host';
+  const r = E.newLevel({ ...levelOpts(), players: H.seats.map(s => ({ name: s.name, id: s.id })), extra: allExtra() }, null);
+  if (r.err) { H.started = false; return toast(r.err); }
+  H.pendingWord = null; applyLevel(r, 'host');
 }
 function closeRoom() {
   if (H && H.net) { for (const [id, r] of H.peers) if (r.st === 'ok' || r.st === 'pending') H.net.send({ t: 'close' }, id); const n = H.net; setTimeout(() => n.leave(), 300); }
@@ -568,14 +761,16 @@ async function guestMsg(d, from) {
       if (Array.isArray(d.seats) && d.seats.length <= 4 && Number.isInteger(d.max) && d.max <= 4) { G.seats = d.seats.map(cleanName); G.max = d.max; renderJoin(); }
       break;
     case 'st': {
-      if (!E.validState(d.s) || (d.s.gid !== undefined && typeof d.s.gid !== 'string')) return;
-      const prev = S && S.gid === d.s.gid ? S.chain.length + '|' + S.turn : '';
-      S = d.s; V.mode = 'guest'; V.me = S.players.findIndex(p => p.id === G.net.selfId); G.st = 'ok';
+      if (!E.validState(d.s)) return;
+      const key = s => [s.turn, s.over, (s.chain || s.found || []).length, s.tried || ''].join('|');
+      const prev = S && S.gid === d.s.gid ? key(S) : '';
+      S = d.s; SECRET = ''; V.mode = 'guest'; V.me = S.players.findIndex(p => p.id === G.net.selfId); G.st = 'ok';
       V.guestDeadline = Date.now() + Math.max(0, Math.min(+d.left || 0, 600000));
-      if ($('game').classList.contains('hidden') || !prev) { enterGame(); if (S.hint.lvl > 0 && canAct()) { V.sel = S.hint.idx; render(); } break; }
+      const ladderHint = () => { if (S.mode === 'echelle' && S.hint.lvl > 0 && canAct()) { V.sel = S.hint.idx; V.pend = ''; } };
+      if ($('game').classList.contains('hidden') || !prev) { enterGame(); ladderHint(); render(); break; }
       $('netBanner').classList.add('hidden');
-      if (prev !== S.chain.length + '|' + S.turn) { V.sel = -1; V.pend = ''; }
-      if (S.hint.lvl > 0 && canAct()) { V.sel = S.hint.idx; V.pend = ''; }
+      if (prev !== key(S)) { V.sel = -1; V.pend = ''; V.wsel = []; }
+      ladderHint();
       say(S.note.t, S.note.k); render(true);
       if (S.over) finish(); else { $('win').classList.add('hidden'); $('playZone').classList.remove('hidden'); }
       break;
